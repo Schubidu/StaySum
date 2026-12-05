@@ -45,7 +45,7 @@ export function structureHints(doc:DocumentSource,line:SourceLine):RowHints {
   // values or use a header from another page. Require a consistent printed sum.
   if(amounts.length===3){
     const preceding=doc.lines.slice(0,doc.lines.indexOf(line)).filter(l=>l.page===line.page);
-    const header=preceding.findLast(l=>/\b(?:netto|net)\b.*\b(?:ust|mwst|vat|tax)\b.*\b(?:brutto|gross)\b/i.test(l.text)&&!catalog.some(c=>c.line===l.id&&c.kind==="amount"));
+    const header=preceding.reverse().find(l=>/\b(?:netto|net)\b.*\b(?:ust|mwst|vat|tax)\b.*\b(?:brutto|gross)\b/i.test(l.text)&&!catalog.some(c=>c.line===l.id&&c.kind==="amount"));
     if(header){
       const [net,vat,gross]=amounts;
       const n=parseCents(net!.text),v=parseCents(vat!.text),g=parseCents(gross!.text);
