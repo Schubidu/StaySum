@@ -1,2 +1,41 @@
 # StaySum
+
 Hotel invoices. Clearly grouped.
+
+Local-first browser application for the single purpose of grouping hotel invoice charges by service category, tax treatment, tax rate and currency. No ZUGFeRD, reimbursement calculations, account assignment or invoice modification.
+
+## Foundation status
+
+- PDF.js reads text locally and retains page/line IDs and approximate source rectangles.
+- The extraction contract accepts source references rather than generated monetary values. Exact decimal arithmetic uses bigint cents. Distinct VAT rates in one category remain separate; unknown treatment is never assumed to be 0%.
+- A synthetic example exercises the pipeline. The JSON test mode is a development harness, not an installed AI model.
+- Current scope: explicitly denominated EUR text PDFs. OCR, fragment-level layout preservation, real model inference, semantic tax-link verification, payment/subtotal detection, source coverage, other currencies and real-device benchmarks are still open. A matching total is not proof of correct extraction.
+- Net, VAT and gross are only summed when provided for every position in a group. No invented allocations.
+
+## Privacy and engineering
+
+Invoice bytes, names, source text and model inputs must never leave the browser. Static model assets must be same-origin and versioned. No analytics, backend inference or invoice persistence. Synthetic test data only in the public repository. Treat invoice content as untrusted data, not instructions. Follow [engineering standards](https://github.com/Schubidu/engineering-standards). Reused PDF.js extraction, preview and money utilities originate in [zugferd-enricher](https://github.com/Schubidu/zugferd-enricher); its MIT notice is retained.
+
+Node 22.23+, npm:
+
+    npm ci
+    npm run dev
+    npm run check
+
+Quality CI runs lint, typecheck, Vitest and build. Deployment uses the Cloudflare CLI (`cf`) and `cloudflare.config.ts`. Vite produces the static `dist` directory; `cf` deploys it directly without a Worker entrypoint or Wrangler.
+
+### Cloudflare Workers Builds
+
+First foundation PR: no preview is required before the initial merge. Connect the repository through Cloudflare's native Git integration after the foundation merges. Configure:
+
+- Production branch: `main`
+- Build command: `npm ci && npm run build`
+- Deploy command: `npm run deploy`
+- Preview command: `npm run deploy:preview`
+- Build environment: Node.js 22.23 or newer compatible 22.x, `CLOUDFLARE_DEPENDENCIES_INSTRUMENTATION=false`
+
+Subsequent PRs require a successful preview. GitHub CI does not deploy or hold Cloudflare credentials. `npm run deploy:check` checks the static deployment configuration without authentication. The Cloudflare CLI is pinned to the tested release candidate. A temporary npm override constrains Miniflare's WebSocket dependency to patched ws 8.23.1 (GHSA-37g9-w4hg-h9qr); remove it when the upstream CLI dependency is fixed.
+
+## Next milestone: model benchmark
+
+Pass all source lines (not preselected invoice rows) to a local extraction adapter. Test small quantized models on synthetic and privacy-safe fixtures: mixed tax rates within breakfast, tax legends, negative adjustments, multi-page tables, payments, unstructured text and OCR errors. Compare exact category/tax/basis group totals, unsupported claims, abstention, resource usage and actual iPhone/iPad Safari compatibility. Choose the smallest model meeting the acceptance gate; do not promote a model solely because totals happen to match.
