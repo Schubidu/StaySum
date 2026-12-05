@@ -45,3 +45,19 @@ export const corpus: readonly BenchmarkCase[] = [
       item("P1L3","R0om charge","accommodation",ref("P1L3","80,00"),rate("P1L3","7%"))]
   },[group("accommodation","7 %","8000")])
 ];
+
+// Additional challenge cases, scored separately from the six-case development set.
+// New cases are not included in the instructions or used as few-shot examples.
+export const challengeCorpus: readonly BenchmarkCase[] = [
+  make("challenge-reordered-codes", [["Sample Lodge EUR","Gross charges","Morning meal food 8.00 Y","Morning meal beverages 4.00 X","Overnight stay 60.00 Y","X: 19% / Y: 7%","Invoice total 72.00","Card payment 72.00"]], {
+    currency:ref("P1L1","EUR"),grossTotal:ref("P1L7","72.00"),unresolved:[],items:[
+      item("P1L3","Morning meal food","breakfast",ref("P1L3","8.00"),rate("P1L6","7%")),
+      item("P1L4","Morning meal beverages","breakfast",ref("P1L4","4.00"),rate("P1L6","19%")),
+      item("P1L5","Overnight stay","accommodation",ref("P1L5","60.00"),rate("P1L6","7%"))]
+  },[group("breakfast","7 %","800"),group("breakfast","19 %","400"),group("accommodation","7 %","6000")]),
+  make("challenge-mixed-bases", [["Sample Inn EUR","Net | VAT | Gross","Garage fee 25.00 4.75 29.75 19%","Internet access 2.00 0.00 2.00 0%","Invoice gross 31.75","Deposit paid 10.00","Balance due 21.75"]], {
+    currency:ref("P1L1","EUR"),grossTotal:ref("P1L5","31.75"),unresolved:[],items:[
+      item("P1L3","Garage fee","parking",ref("P1L3","29.75"),rate("P1L3","19%"),ref("P1L3","25.00"),ref("P1L3","4.75")),
+      item("P1L4","Internet access","other",ref("P1L4","2.00",26),rate("P1L4","0%"),ref("P1L4","2.00",16),ref("P1L4","0.00"))]
+  },[group("parking","19 %","2975",1,"2500","475"),group("other","0 %","200",1,"200","0")])
+];

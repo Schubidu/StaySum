@@ -2,7 +2,7 @@
 import process from "node:process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { corpus } from "./corpus";
+import { corpus, challengeCorpus } from "./corpus";
 import { evaluate } from "./evaluate";
 import { rowPlans, rowRequest, decodeRows } from "../invoice/row-selection";
 
@@ -11,7 +11,7 @@ const model = process.env.STAYSUM_BENCHMARK_MODEL;
 // Fixed loopback endpoint, no redirects and no production browser dependency.
 it.skipIf(!model)("benchmarks a local llama.cpp model",async()=>{
   const results=[];
-  for(const test of corpus){
+  for(const test of [...corpus,...challengeCorpus]){
     const start=performance.now();
     const rawRows: {line:string;rawContent:string;answer:unknown;tokens:number;finishReason:string}[]=[];
     try {
@@ -31,7 +31,7 @@ it.skipIf(!model)("benchmarks a local llama.cpp model",async()=>{
       results.push({...evaluate(test,null),elapsedMs:Math.round(performance.now()-start),error:error instanceof Error?error.message:"Unknown inference failure",rawRows});
     }
   }
-  const report={contract:"row-selection-v3",model,passed:results.filter(x=>x.passed).length,total:results.length,results};
+  const report={contract:"structure-assisted-v4",model,passed:results.filter(x=>x.passed).length,total:results.length,developmentPassed:results.slice(0,corpus.length).filter(x=>x.passed).length,challengePassed:results.slice(corpus.length).filter(x=>x.passed).length,results};
   mkdirSync("benchmark-results",{recursive:true});
   writeFileSync("benchmark-results/report.json",JSON.stringify(report,null,2)+"\n");
   console.info(JSON.stringify({model,passed:report.passed,total:report.total,results:results.map(x=>({id:x.id,passed:x.passed,valid:x.valid,elapsedMs:x.elapsedMs,error:x.error}))},null,2));
