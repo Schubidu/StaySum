@@ -29,7 +29,7 @@ export function summarize(doc: DocumentSource, answer: unknown): Summary {
     const source = lines.get(ref.line)!;
     const end = ref.start + ref.text.length;
     // Do not accept substrings of larger amounts or silently drop a minus.
-    if (/[\d.,+\-]/.test(source.charAt(ref.start - 1)) || /[\d.,%]/.test(source.charAt(end))) throw new Error("Unvollständige Betragsfundstelle.");
+    if (/[\d.,+-]/.test(source.charAt(ref.start - 1)) || /[\d.,%]/.test(source.charAt(end))) throw new Error("Unvollständige Betragsfundstelle.");
     const cents = parseCents(ref.text);
     if (cents === null) throw new Error("Betrag nicht eindeutig lesbar.");
     const existing = used.get(ref.line) ?? [];

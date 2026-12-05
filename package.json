@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.12.0" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -11,7 +13,10 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "check": "npm run lint && npm run typecheck && npm run test && npm run build"
+    "check": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "deploy": "cf deploy ./dist",
+    "deploy:preview": "cf previews deploy ./dist",
+    "deploy:check": "cf deploy ./dist --dry-run"
   },
   "dependencies": {
     "pdfjs-dist": "6.5.438",
@@ -36,6 +41,6 @@
     "typescript-eslint": "^8.47.0",
     "vite": "^7.2.0",
     "vitest": "^5.1.0",
-    "wrangler": "^4.45.0"
+    "cf": "^1.0.0-beta.18"
   }
 }

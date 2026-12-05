@@ -22,7 +22,19 @@ Node 22.12+, npm:
     npm run dev
     npm run check
 
-Quality CI runs lint, typecheck, Vitest and build. Deployment is not configured; Wrangler config supports a static SPA.
+Quality CI runs lint, typecheck, Vitest and build. Deployment uses the Cloudflare CLI (`cf`) and `cloudflare.config.ts`. Vite produces the static `dist` directory; `cf` deploys it directly without a Worker entrypoint or Wrangler.
+
+### Cloudflare Workers Builds
+
+First foundation PR: no preview is required before the initial merge. Connect the repository through Cloudflare's native Git integration after the foundation merges. Configure:
+
+- Production branch: `main`
+- Build command: `npm ci && npm run build`
+- Deploy command: `npm run deploy`
+- Preview command: `npm run deploy:preview`
+- Build environment: latest Node.js 22 LTS, `CLOUDFLARE_DEPENDENCIES_INSTRUMENTATION=false`
+
+Subsequent PRs require a successful preview. GitHub CI does not deploy or hold Cloudflare credentials. `npm run deploy:check` validates the built static deployment without authentication.
 
 ## Next milestone: model benchmark
 
