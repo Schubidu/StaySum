@@ -25,8 +25,8 @@ export const corpus: readonly BenchmarkCase[] = [
   },[group("accommodation","7 %","18000",3),group("parking","19 %","2000")]),
   make("net-tax-gross-repeated", [["Hotel Fiktiv EUR","Leistung | Netto | USt | Brutto | Satz","Frühstück 10,00 0,70 10,70 7%","Frühstück 10,00 1,90 11,90 19%","Kurtaxe 5,00 0,00 5,00 nicht steuerbar","Gesamt brutto 27,60"]], {
     currency:ref("P1L1","EUR"),grossTotal:ref("P1L6","27,60"),unresolved:[],items:[
-      item("P1L3","Frühstück","breakfast",ref("P1L3","10,70"),rate("P1L3","7%"),ref("P1L3","10,00"),ref("P1L3","0,70")),
-      item("P1L4","Frühstück","breakfast",ref("P1L4","11,90"),rate("P1L4","19%"),ref("P1L4","10,00"),ref("P1L4","1,90")),
+      item("P1L3","Frühstück","breakfast",ref("P1L3","10,70"),rate("P1L3","7%"),ref("P1L3","10,00"),ref("P1L3","0,70",16)),
+      item("P1L4","Frühstück","breakfast",ref("P1L4","11,90"),rate("P1L4","19%"),ref("P1L4","10,00"),ref("P1L4","1,90",16)),
       item("P1L5","Kurtaxe","city_tax",ref("P1L5","5,00",18),{kind:"outside_scope",evidence:ref("P1L5","nicht steuerbar")},ref("P1L5","5,00",8),ref("P1L5","0,00"))]
   },[group("breakfast","7 %","1070",1,"1000","70"),group("breakfast","19 %","1190",1,"1000","190"),group("city_tax","outside_scope","500",1,"500","0")]),
   make("unsplit-package", [["Pension Muster EUR","Arrangement Zimmer + Frühstück 120,00 brutto","MwSt. enthalten, Aufteilung nicht angegeben","Rechnung brutto 120,00","bezahlt 120,00"]], {
