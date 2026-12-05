@@ -1,5 +1,6 @@
 // @vitest-environment node
 import process from "node:process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { corpus } from "./corpus";
 import { evaluate } from "./evaluate";
@@ -16,12 +17,19 @@ it.skipIf(!model)("benchmarks a local llama.cpp model",async()=>{
       const response=await fetch("http://127.0.0.1:8080/v1/chat/completions",{method:"POST",redirect:"error",headers:{"Content-Type":"application/json"},signal:AbortSignal.timeout(180_000),body:JSON.stringify({model,messages:extractionMessages(test.document),temperature:0,seed:42,max_tokens:4096,response_format:{type:"json_object"},chat_template_kwargs:{enable_thinking:false}})});
       if(!response.ok)throw Error("HTTP "+response.status);
       const json=await response.json();
-      const answer=JSON.parse(json.choices[0].message.content);
-      results.push({...evaluate(test,answer),elapsedMs:Math.round(performance.now()-start),finishReason:json.choices[0].finish_reason,tokens:json.usage?.completion_tokens});
-    }catch{
-      results.push({...evaluate(test,null),elapsedMs:Math.round(performance.now()-start)});
+      const choice=json.choices[0];
+      const content=choice.message.content;
+      let answer: unknown;
+      try { answer=JSON.parse(content); } catch { answer=null; }
+      const evaluation=evaluate(test,answer);
+      results.push({...evaluation,passed:evaluation.passed&&choice.finish_reason==="stop",elapsedMs:Math.round(performance.now()-start),finishReason:choice.finish_reason,tokens:json.usage?.completion_tokens,answer,rawContent:content});
+    }catch(error){
+      results.push({...evaluate(test,null),elapsedMs:Math.round(performance.now()-start),error:error instanceof Error?error.message:"Unknown inference failure"});
     }
   }
-  console.info(JSON.stringify({model,passed:results.filter(x=>x.passed).length,total:results.length,results},null,2));
+  const report={model,passed:results.filter(x=>x.passed).length,total:results.length,results};
+  mkdirSync("benchmark-results",{recursive:true});
+  writeFileSync("benchmark-results/report.json",JSON.stringify(report,null,2)+"\n");
+  console.info(JSON.stringify({model,passed:report.passed,total:report.total,results:results.map(x=>({id:x.id,passed:x.passed,valid:x.valid,elapsedMs:x.elapsedMs,error:x.error}))},null,2));
   expect(results.every(x=>x.passed)).toBe(true);
 },1_200_000);
