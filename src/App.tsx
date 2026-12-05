@@ -8,7 +8,8 @@ import PdfPreview from "./invoice/PdfPreview";
 
 const labels: Record<Category, string> = { accommodation: "Übernachtung", breakfast: "Frühstück", lunch: "Mittagessen", dinner: "Abendessen", other_food: "Weitere Verpflegung", parking: "Parken", city_tax: "Kommunale Abgaben", package: "Pauschale", other: "Sonstige Leistungen", unknown: "Nicht zugeordnet" };
 const money = (value: bigint | null) => value === null ? "—" : formatEuroCents(value);
-const taxLabel = (tax: string) => ({ unknown: "Ungeklärt", exempt: "Steuerfrei", outside_scope: "Nicht steuerbar" })[tax] ?? tax;
+const taxLabels: Record<string, string> = { unknown: "Ungeklärt", exempt: "Steuerfrei", outside_scope: "Nicht steuerbar" };
+const taxLabel = (tax: string) => taxLabels[tax] ?? tax;
 function App() {
   const [doc, setDoc] = useState<DocumentSource | null>(null);
   const [pdf, setPdf] = useState<LoadedInvoice["pdf"] | null>(null);
