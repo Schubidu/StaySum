@@ -8,6 +8,7 @@ on:
       - '.github/workflows/model-benchmark.yml'
       - 'src/benchmark/**'
       - 'src/invoice/model.ts'
+      - 'src/invoice/evidence-catalog.ts'
       - 'src/invoice/summary.ts'
       - 'src/invoice/money.ts'
 
