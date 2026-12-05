@@ -2,7 +2,7 @@ name: Quality
 
 on:
   push:
-    branches: [main]
+    branches: [main, experiment/compact-classifier]
   pull_request:
     branches: [main]
 
