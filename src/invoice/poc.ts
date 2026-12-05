@@ -40,7 +40,7 @@ function suspicious(text:string):boolean {
   return text.split(/\s+/).some(t=>/^[0-9OIl]+[,.][0-9OIl]{2}$/.test(t)&&/[OIl]/.test(t)&&/\d/.test(t));
 }
 
-export function analyzeDocument(doc:DocumentSource):ReviewPlan {
+export function analyzeDocument(doc:DocumentSource,local:Record<string,Category>={}):ReviewPlan {
   const candidates=evidenceCatalog(doc);
   const classifier=trainCategoryClassifier();
   const notes:string[]=[];
@@ -52,7 +52,7 @@ export function analyzeDocument(doc:DocumentSource):ReviewPlan {
     const hint=structureHints(doc,line);
     const description=hint.description??line.id;
     const source=doc.lines.find(l=>l.id===description)!;
-    const category=classifier.classify(source.text).category;
+    const category=local[description]??classifier.classify(source.text).category;
     const row:ReviewRow={source:line.id,description,role:"review",category,gross:"",net:"",vat:"",tax:hint.tax??"",amountIds:amounts.map(c=>c.id)};
     rows.push(row);
     if(!amounts.length){row.note="Betrag möglicherweise unleserlich.";continue;}

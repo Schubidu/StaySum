@@ -9,6 +9,7 @@ export default tseslint.config(
   { ignores: ["dist/**", "coverage/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  { files: ["src/feedback/*.mjs"], languageOptions: { globals: { ...globals.browser } } },
   {
     files: ["src/**/*.{ts,tsx}", "vite.config.ts"],
     languageOptions: { globals: { ...globals.browser } },

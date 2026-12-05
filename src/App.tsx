@@ -8,6 +8,9 @@ import { analyzeLocally } from "./invoice/run-poc";
 import { summarize } from "./invoice/summary";
 import { formatEuroCents } from "./invoice/money";
 import PdfPreview from "./invoice/PdfPreview";
+import FeedbackPanel from "./feedback/FeedbackPanel";
+import { eligiblePlan } from "./feedback/qualify";
+import { clearLearning, learningEnabled, setLearningEnabled } from "./feedback/memory";
 
 const labels: Record<Category,string>={accommodation:"Übernachtung",breakfast:"Frühstück",lunch:"Mittagessen",dinner:"Abendessen",other_food:"Weitere Verpflegung",parking:"Parken",city_tax:"Kommunale Abgaben",package:"Pauschale",other:"Sonstige Leistungen",unknown:"Nicht zugeordnet"};
 const roles: Record<Role,string>={charge:"Leistung",total:"Rechnungssumme",ignore:"Nicht als Leistung zählen",review:"Ungeklärt"};
@@ -17,6 +20,10 @@ function App(){
   const [doc,setDoc]=useState<DocumentSource|null>(null);
   const [pdf,setPdf]=useState<LoadedInvoice["pdf"]|null>(null);
   const [plan,setPlan]=useState<ReviewPlan|null>(null);
+  const [initial,setInitial]=useState<ReviewPlan|null>(null);
+  const [revision,setRevision]=useState(0);
+  const [learn,setLearn]=useState(learningEnabled);
+  const [learningStatus,setLearningStatus]=useState("");
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
   const [page,setPage]=useState(1);
@@ -35,7 +42,7 @@ function App(){
   function clear(){
     task.current?.abort();task.current=null;
     void currentPdf.current?.loadingTask.destroy().catch(()=>undefined);currentPdf.current=null;
-    setDoc(null);setPdf(null);setPlan(null);setError("");setActive(null);setPage(1);setDemo(false);setBusy(false);setShowRows(false);
+    setDoc(null);setPdf(null);setPlan(null);setInitial(null);setRevision(0);setError("");setActive(null);setPage(1);setDemo(false);setBusy(false);setShowRows(false);
   }
   async function load(file?:File){
     clear();
@@ -56,12 +63,13 @@ function App(){
       setDoc(document);
       if(!document.lines.length){setError("Kein Text erkannt. OCR ist noch nicht integriert.");return;}
       const next=await analyzeLocally(document,controller.signal);
-      if(!controller.signal.aborted)setPlan(next);
+      if(!controller.signal.aborted){setPlan(next);setInitial(next);}
     }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:"Lokale Analyse fehlgeschlagen.");}
     finally{if(!controller.signal.aborted)setBusy(false);}
   }
   function update(source:string,patch:Partial<ReviewRow>){
     setPlan(p=>p?{...p,rows:p.rows.map(r=>r.source===source?{...r,...patch}:r)}:p);
+    setRevision(r=>r+1);
   }
   function jump(id:string){
     const line=doc?.lines.find(l=>l.id===id);
@@ -117,10 +125,12 @@ function App(){
           {pdf&&<button onClick={()=>jump(row.source)}>Fundstelle</button>}
         </article>;
       })}</div>}
+      {initial&&result&&<FeedbackPanel key={revision} doc={doc} initial={initial} plan={plan} qualified={eligiblePlan(plan,result.reconciliation)} labels={labels} demo={demo}/>}
       <details><summary>Erkannte Textzeilen</summary><pre>{doc.lines.map(l=>l.text).join("\n")}</pre></details>
     </section>}
     {doc&&pdf&&<PdfPreview pdf={pdf} pageNumber={page} onPageChange={setPage} evidence={doc.lines} activeEvidenceId={active}/>}
-    <footer>Rechnungen bleiben auf diesem Gerät. Keine Buchungs- oder Erstattungsberechnung.</footer>
+    <details><summary>Lokales Lernen</summary><label className="check-label"><input type="checkbox" checked={learn} onChange={e=>{try{setLearningEnabled(e.target.checked);setLearn(e.target.checked);setLearningStatus("Gilt für die nächste Analyse.");}catch{setLearningStatus("Einstellung konnte nicht gespeichert werden.");}}}/> Gespeicherte lokale Korrekturen berücksichtigen</label><button onClick={()=>void clearLearning().then(()=>setLearningStatus("Lokale Lernerfahrungen gelöscht.")).catch(()=>setLearningStatus("Löschen fehlgeschlagen."))}>Lokale Lernerfahrungen löschen</button>{learningStatus&&<p role="status">{learningStatus}</p>}</details>
+    <footer>Rechnungen bleiben auf diesem Gerät. Freiwillige, reduzierte Trainingsbeispiele nur nach ausdrücklicher Freigabe. Keine Buchungs- oder Erstattungsberechnung.</footer>
   </main>;
 }
 export default App;
