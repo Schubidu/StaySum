@@ -2,9 +2,18 @@ import type { DocumentSource } from "../invoice/model";
 import type { ReviewPlan } from "../invoice/poc";
 import { publicTokens, validExample, maxExamples } from "./contract.mjs";
 import type { Example } from "./contract.mjs";
+import { parseCents } from "../invoice/money";
 
 export function eligiblePlan(plan:ReviewPlan,reconciliation:string):boolean{
-  return reconciliation==="match"&&plan.rows.some(r=>r.role==="charge")&&plan.rows.every(r=>r.role!=="review"&&(r.role!=="charge"||(r.category!=="unknown"&&!!r.gross&&!!r.tax)));
+  const cents=(id:string)=>parseCents(plan.candidates.find(c=>c.id===id&&c.kind==="amount")?.text??"");
+  return reconciliation==="match"&&plan.rows.some(r=>r.role==="charge")&&plan.rows.every(r=>{
+    if(r.role==="review")return false;
+    if(r.role!=="charge")return true;
+    if(r.category==="unknown"||!r.gross||!r.tax)return false;
+    const gross=cents(r.gross),net=cents(r.net),vat=cents(r.vat);
+    if(gross===null||(r.net&&net===null)||(r.vat&&vat===null))return false;
+    return net===null||vat===null||net+vat===gross;
+  });
 }
 export function corrections(doc:DocumentSource,initial:ReviewPlan,plan:ReviewPlan){
   return plan.rows.flatMap(row=>{

@@ -16,6 +16,16 @@ describe("training disclosure boundary",()=>{
     expect(validateContribution({...good,examples:Array(11).fill(good.examples[0])})).toBe(false);
     expect(canonicalExample(good.examples[0]! as Parameters<typeof canonicalExample>[0])).not.toContain("12,00");
   });
+  it("blocks missing tax and inconsistent printed net/VAT/gross even if the total matches",()=>{
+    const plan=analyzeDocument(corpus[2]!.document);
+    expect(eligiblePlan(plan,"match")).toBe(true);
+    const row=plan.rows.find(r=>r.role==="charge")!;
+    const original=row.tax;row.tax="";
+    expect(eligiblePlan(plan,"match")).toBe(false);
+    row.tax=original;
+    row.vat=row.gross;
+    expect(eligiblePlan(plan,"match")).toBe(false);
+  });
   it("does not qualify an unchanged or unreconciled document",()=>{
     const doc=corpus[0]!.document,initial=analyzeDocument(doc),plan=structuredClone(initial);
     expect(corrections(doc,initial,plan)).toEqual([]);
