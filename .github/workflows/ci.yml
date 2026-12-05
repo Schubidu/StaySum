@@ -20,6 +20,11 @@ jobs:
         with:
           node-version: "22"
           cache: npm
+      - name: Generate dependency repair candidate
+        run: |
+          cp package-lock.json /tmp/old-lock.json
+          npm audit fix --package-lock-only --ignore-scripts || true
+          node --input-type=module -e 'import fs from "node:fs";const a=JSON.parse(fs.readFileSync("/tmp/old-lock.json")),b=JSON.parse(fs.readFileSync("package-lock.json"));const d={};for(const k of new Set([...Object.keys(a.packages),...Object.keys(b.packages)])){if(JSON.stringify(a.packages[k])!==JSON.stringify(b.packages[k]))d[k]=b.packages[k]??null;}for(const [k,v] of Object.entries(d))console.log("LOCK_DELTA "+JSON.stringify([k,v]));'
       - run: npm ci
       - name: Block high and critical dependency advisories
         run: npm audit --audit-level=high
