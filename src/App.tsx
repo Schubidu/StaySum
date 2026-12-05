@@ -22,11 +22,11 @@ function App() {
   const [demo, setDemo] = useState(false);
   const task = useRef<AbortController | null>(null);
   const currentPdf = useRef<LoadedInvoice["pdf"] | null>(null);
-  useEffect(() => () => { task.current?.abort(); void currentPdf.current?.destroy(); }, []);
+  useEffect(() => () => { task.current?.abort(); void currentPdf.current?.loadingTask.destroy().catch(() => undefined); }, []);
   function clear() {
     task.current?.abort();
     task.current = null;
-    void currentPdf.current?.destroy();
+    void currentPdf.current?.loadingTask.destroy().catch(() => undefined);
     currentPdf.current = null;
     setDoc(null); setPdf(null); setAnswer(""); setResult(null); setError(""); setActive(null); setPage(1); setDemo(false); setBusy(false);
   }
@@ -39,7 +39,7 @@ function App() {
     try {
       const { loadInvoicePdf } = await import("./invoice/pdf");
       const loaded = await loadInvoicePdf(file, controller.signal);
-      if (controller.signal.aborted) { void loaded.pdf.destroy(); return; }
+      if (controller.signal.aborted) { void loaded.pdf.loadingTask.destroy().catch(() => undefined); return; }
       currentPdf.current = loaded.pdf;
       setPdf(loaded.pdf); setDoc(loaded.document);
       if (!loaded.document.lines.length) setError("Kein Text erkannt. OCR ist noch nicht integriert.");
