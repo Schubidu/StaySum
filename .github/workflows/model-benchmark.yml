@@ -9,6 +9,7 @@ on:
       - 'src/benchmark/**'
       - 'src/invoice/model.ts'
       - 'src/invoice/evidence-catalog.ts'
+      - 'src/invoice/row-selection.ts'
       - 'src/invoice/summary.ts'
       - 'src/invoice/money.ts'
 
