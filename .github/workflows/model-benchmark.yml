@@ -2,6 +2,8 @@ name: Model benchmark
 
 on:
   workflow_dispatch:
+  push:
+    branches: [experiment/semantic-classification]
   pull_request:
     branches: [main]
     paths:
@@ -11,6 +13,7 @@ on:
       - 'src/invoice/evidence-catalog.ts'
       - 'src/invoice/row-selection.ts'
       - 'src/invoice/structure-hints.ts'
+      - 'src/invoice/semantic-selection.ts'
       - 'src/invoice/summary.ts'
       - 'src/invoice/money.ts'
 
@@ -24,7 +27,7 @@ concurrency:
 jobs:
   compare:
     # Never run expensive inference for untrusted fork PRs.
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/experiment/semantic-classification') || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
