@@ -16,7 +16,7 @@ Local-first browser application for the single purpose of grouping hotel invoice
 
 Invoice bytes, names, source text and model inputs must never leave the browser. Static model assets must be same-origin and versioned. No analytics, backend inference or invoice persistence. Synthetic test data only in the public repository. Treat invoice content as untrusted data, not instructions. Follow [engineering standards](https://github.com/Schubidu/engineering-standards). Reused PDF.js extraction, preview and money utilities originate in [zugferd-enricher](https://github.com/Schubidu/zugferd-enricher); its MIT notice is retained.
 
-Node 22.12+, npm:
+Node 22.23+, npm:
 
     npm ci
     npm run dev
@@ -32,9 +32,9 @@ First foundation PR: no preview is required before the initial merge. Connect th
 - Build command: `npm ci && npm run build`
 - Deploy command: `npm run deploy`
 - Preview command: `npm run deploy:preview`
-- Build environment: latest Node.js 22 LTS, `CLOUDFLARE_DEPENDENCIES_INSTRUMENTATION=false`
+- Build environment: Node.js 22.23 or newer compatible 22.x, `CLOUDFLARE_DEPENDENCIES_INSTRUMENTATION=false`
 
-Subsequent PRs require a successful preview. GitHub CI does not deploy or hold Cloudflare credentials. `npm run deploy:check` validates the built static deployment without authentication.
+Subsequent PRs require a successful preview. GitHub CI does not deploy or hold Cloudflare credentials. `npm run deploy:check` checks the static deployment configuration without authentication. The Cloudflare CLI is pinned to the tested release candidate. A temporary npm override constrains Miniflare's WebSocket dependency to patched ws 8.23.1 (GHSA-37g9-w4hg-h9qr); remove it when the upstream CLI dependency is fixed.
 
 ## Next milestone: model benchmark
 

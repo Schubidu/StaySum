@@ -21,13 +21,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "22.23"
           cache: npm
-      - name: Resolve Cloudflare CLI lockfile candidate
-        run: |
-          cp package-lock.json /tmp/old-lock.json
-          npm install --package-lock-only --ignore-scripts
-          node --input-type=module -e 'import fs from "node:fs";const a=JSON.parse(fs.readFileSync("/tmp/old-lock.json")),b=JSON.parse(fs.readFileSync("package-lock.json"));for(const k of new Set([...Object.keys(a.packages),...Object.keys(b.packages)])){if(JSON.stringify(a.packages[k])!==JSON.stringify(b.packages[k]))console.log("LOCK_DELTA "+JSON.stringify([k,b.packages[k]??null]));}'
       - run: npm ci
       - name: Block high and critical dependency advisories
         run: npm audit --audit-level=high
