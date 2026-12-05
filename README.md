@@ -29,7 +29,7 @@ Quality CI runs lint, typecheck, Vitest and build. Deployment uses the Cloudflar
 First foundation PR: no preview is required before the initial merge. Connect the repository through Cloudflare's native Git integration after the foundation merges. Configure:
 
 - Production branch: `main`
-- Build command: `npm ci && npm run build`
+- Build command: `npm run build` (Workers Builds installs dependencies automatically)
 - Deploy command: `npm run deploy`
 - Preview command: `npm run deploy:preview`
 - Build environment: Node.js 22.23 or newer compatible 22.x, `CLOUDFLARE_DEPENDENCIES_INSTRUMENTATION=false`
@@ -39,3 +39,17 @@ Subsequent PRs require a successful preview. GitHub CI does not deploy or hold C
 ## Next milestone: model benchmark
 
 Pass all source lines (not preselected invoice rows) to a local extraction adapter. Test small quantized models on synthetic and privacy-safe fixtures: mixed tax rates within breakfast, tax legends, negative adjustments, multi-page tables, payments, unstructured text and OCR errors. Compare exact category/tax/basis group totals, unsupported claims, abstention, resource usage and actual iPhone/iPad Safari compatibility. Choose the smallest model meeting the acceptance gate; do not promote a model solely because totals happen to match.
+
+### Local benchmark harness
+
+The checked-in synthetic corpus covers split breakfast VAT, multi-page wrapped lines, negative adjustments, deposits, explicit net/VAT/gross, repeated amounts, indivisible packages, unknown/exempt/zero/outside-scope taxes, and OCR-like unreadable numbers. Golden group totals are defined independently of the app calculation. CI exercises the oracle and negative cases, not actual inference.
+
+For a real candidate run, start a local [llama.cpp server](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) on 127.0.0.1:8080 using a pinned GGUF model, e.g. Qwen3.5 0.8B or 2B Q4_K_M:
+
+    llama-server -m /path/to/model.gguf --host 127.0.0.1 --port 8080 -c 8192 --jinja
+
+Then:
+
+    STAYSUM_BENCHMARK_MODEL=local npm run benchmark:model
+
+The opt-in test only transmits checked-in synthetic fixtures to loopback, not user PDFs; it is not part of the production app. Record model revision, quantization, runtime version and hardware alongside results. It reports per-case JSON validity, exact group/position/total match, unresolved presence, token count and latency. It fails unless all cases pass. Exact references are a conservative acceptance proxy; equivalent alternatives and the meaning of free-text ambiguity reports need manual review. This initial corpus is not a statistically representative production evaluation. Browser memory, model asset size, actual PDF/OCR extraction and iPhone/iPad inference are separate acceptance gates. No model is selected or bundled yet.
