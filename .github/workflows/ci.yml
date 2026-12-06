@@ -28,3 +28,4 @@ jobs:
         run: npm audit --audit-level=high
       - run: npm run check
       - run: npm run deploy:check
+      - run: npm run admin:check

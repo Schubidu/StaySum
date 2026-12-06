@@ -19,12 +19,16 @@
     "deploy:check": "cf deploy ./dist --dry-run",
     "benchmark:pdf": "vitest run src/benchmark/pdf-corpus.test.ts",
     "training:review": "node scripts/review-training.mjs",
-    "training:evaluate": "vitest run src/benchmark/pdf-corpus.test.ts"
+    "training:evaluate": "vitest run src/benchmark/pdf-corpus.test.ts",
+    "admin:deploy": "node scripts/deploy-admin.mjs",
+    "admin:preview": "node scripts/deploy-admin.mjs preview",
+    "admin:check": "node scripts/deploy-admin.mjs check"
   },
   "dependencies": {
     "pdfjs-dist": "6.5.438",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "jose": "6.2.3"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
