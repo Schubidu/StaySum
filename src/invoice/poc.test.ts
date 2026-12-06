@@ -38,3 +38,42 @@ describe("local browser PoC",()=>{
     expect(()=>extractionFromPlan(doc,plan)).toThrow();
   });
 });
+
+
+describe("review regressions: source-backed amounts and tax treatment",()=>{
+  function invoice(lines:string[]){
+    return {pageCount:1,lines:lines.map((text,i)=>({id:"L"+i,page:1,text,box:{x:0,y:0,width:1,height:1}}))};
+  }
+  it("preserves spaced and Unicode minus signs on printed credits",()=>{
+    for(const text of ["Zimmer brutto - 10,00","Zimmer brutto −10,00"]){
+      const doc=invoice(["Hotel EUR",text,"Gesamt brutto -10,00"]);
+      const plan=analyzeDocument(doc);
+      expect(summarize(doc,extractionFromPlan(doc,plan)).total).toBe(-1000n);
+    }
+  });
+  it("excludes payment labels followed by a colon and space",()=>{
+    for(const text of ["Payment: Room 10.00","Zahlung: Zimmer 10,00"]){
+      const plan=analyzeDocument(invoice(["Hotel EUR","Brutto",text]));
+      expect(plan.rows[0]?.role).toBe("ignore");
+    }
+  });
+  it("does not use a net total as a gross total",()=>{
+    expect(analyzeDocument(invoice(["Hotel EUR","Zimmer brutto 100,00","Summe 100,00 netto"])).rows.find(r=>r.source==="L2")?.role).toBe("review");
+  });
+  it("blocks foreign amounts even with a EUR reference in the footer",()=>{
+    expect(analyzeDocument(invoice(["Room gross USD 100.00","Invoice total USD 100.00","We also accept EUR"])).currency).toBe("");
+  });
+  it("leaves negated exemption, discount rates and conflicting tax legends unresolved",()=>{
+    for(const lines of [
+      ["Hotel EUR","Zimmer brutto 100,00 nicht steuerfrei"],
+      ["Hotel EUR","Zimmer 90,00 brutto (10% Rabatt)"],
+      ["Hotel EUR","Zimmer 100,00 A","A: 7% | A: steuerfrei"]
+    ]){
+      expect(analyzeDocument(invoice(lines)).rows.find(r=>r.source==="L1")?.tax).toBe("");
+    }
+  });
+  it("does not borrow a previous description when an amount precedes a service",()=>{
+    const plan=analyzeDocument(invoice(["Hotel EUR","Frühstück","80,00 Zimmer brutto"]));
+    expect(plan.rows[0]?.description).toBe("L2");
+  });
+});

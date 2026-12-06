@@ -49,6 +49,7 @@ function App(){
         currentPdf.current=loaded.pdf;setPdf(loaded.pdf);document=loaded.document;
       }else{
         const {sample}=await import("./invoice/fixture");
+        if(controller.signal.aborted)return;
         document=sample;setDemo(true);
       }
       if(controller.signal.aborted)return;

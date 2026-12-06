@@ -32,7 +32,7 @@ function explicitBasis(doc:DocumentSource,index:number):"gross"|"net"|undefined 
 }
 
 function nonCharge(text:string):boolean {
-  return /^(?:kreditkarte|ec[- ]karte|visa|mastercard|zahlung(?:\s|:)|payment(?:\s|:)|deposit(?:\s|:)|anzahlung(?:\s|:)|subtotal(?:\s|:)|übertrag(?:\s|:)|tax summary|steuerübersicht|mwst[- ]?übersicht|ust[- ]?übersicht)\b/i.test(text.trim());
+  return /^(?:kreditkarte|ec[- ]karte|visa|mastercard|zahlung|payment|deposit|anzahlung|subtotal|übertrag|tax summary|steuerübersicht|mwst[- ]?übersicht|ust[- ]?übersicht)\b/i.test(text.trim());
 }
 function totalLabel(text:string):boolean {
   return /^(?:gesamt(?:betrag|summe)?|summe|total|endbetrag|rechnungsendbetrag)\s*:?\s*(?:EUR|€)?\s*[+-]?\d/i.test(text.trim());
@@ -69,6 +69,7 @@ export function analyzeDocument(doc:DocumentSource,local:Record<string,Category>
     if(!amounts.length){row.note="Betrag möglicherweise unleserlich.";continue;}
     if(hint.role==="ignore"||nonCharge(line.text)){row.role="ignore";continue;}
     if(amounts.length===1&&(hint.role==="invoice_total"||totalLabel(line.text))){
+      if(/\b(?:netto|net)\b/i.test(line.text)){row.note="Nettosumme ist keine Bruttorechnungssumme.";continue;}
       row.role="total";row.gross=amounts[0]!.id;continue;
     }
     // A printed tax summary is not a service, but do not silently drop it.
@@ -93,7 +94,12 @@ export function analyzeDocument(doc:DocumentSource,local:Record<string,Category>
       notes.push("Bei einzelnen Positionen wurde Brutto aus dem Summenabgleich vorgeschlagen; dies ist kein Nachweis der korrekten Betragsbasis.");
     }
   }
-  return {currency:candidates.find(c=>c.kind==="currency")?.id??"",rows,candidates,notes};
+  // EUR-only PoC: never relabel an explicitly foreign or mixed-currency
+  // monetary row (including totals) as euros. Ambiguous documents stay blocked.
+  const foreignCurrency=/\b(?:USD|GBP|CHF|JPY|CAD|AUD|NZD|CNY|HKD|SGD|SEK|NOK|DKK|PLN|CZK|HUF|RON|TRY|INR|AED|ZAR|BRL|MXN|KRW|RUB|ILS|THB|IDR|TWD|ISK|SAR)\b|[$£¥₹₽₩₺]/i;
+  const conflict=rows.some(r=>r.role!=="ignore"&&foreignCurrency.test(doc.lines.find(l=>l.id===r.source)?.text??""));
+  if(conflict)notes.push("Fremde oder gemischte Währung: EUR-Auswertung nicht zulässig.");
+  return {currency:conflict?"":candidates.find(c=>c.kind==="currency")?.id??"",rows,candidates,notes};
 }
 
 export function extractionFromPlan(doc:DocumentSource,plan:ReviewPlan):Extraction {

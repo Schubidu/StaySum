@@ -9,16 +9,19 @@ export type Candidate = Evidence & { id: string; kind: Kind; start: number };
 // Never normalize OCR errors or infer a tax rate from the category.
 export function evidenceCatalog(document: DocumentSource): Candidate[] {
   const candidates: Candidate[] = [];
-  const pattern = /(?<![\p{L}\d.,+-])(?:\d{1,2}(?:[.,]\d{1,2})?\s*%|[+-]?(?:\d{1,3}(?:[., ]\d{3})+|\d+)[.,]\d{2})(?![\p{L}\d.,%])|(?:\bEUR\b|€)|\bnicht steuerbar\b|\bnot subject to vat\b|\boutside (?:the )?scope\b|\bsteuerfrei\b|\b(?:tax|vat) exempt\b/giu;
+  const pattern = /(?<![\p{L}\d.,+−-])(?:\d{1,2}(?:[.,]\d{1,2})?\s*%|(?:[+−-]\s*)?(?:\d{1,3}(?:[., ]\d{3})+|\d+)[.,]\d{2})(?![\p{L}\d.,%])|(?:\bEUR\b|€)|\bnicht steuerbar\b|\bnot subject to vat\b|\boutside (?:the )?scope\b|\bsteuerfrei\b|\b(?:tax|vat) exempt\b/giu;
   const counts: Record<string, number> = {};
   for (const line of document.lines) {
     for (const m of line.text.matchAll(pattern)) {
       const text = m[0], lower = text.toLowerCase();
       let kind: Kind;
-      if (text === "EUR" || text === "€") kind = "currency";
+      if (text.toUpperCase() === "EUR" || text === "€") kind = "currency";
       else if (text.endsWith("%")) kind = "rate";
       else if (/nicht steuerbar|not subject to vat|outside (the )?scope/.test(lower)) kind = "outside_scope";
-      else if (/steuerfrei|(?:tax|vat) exempt/.test(lower)) kind = "exempt";
+      else if (/steuerfrei|(?:tax|vat) exempt/.test(lower)) {
+        if (/\b(?:nicht|not|non|kein(?:e|en|er|es|em)?)\s*[- ]?\s*$/i.test(line.text.slice(0,m.index))) continue;
+        kind = "exempt";
+      }
       else if (parseCents(text) !== null) kind = "amount";
       else continue;
       const prefix = kind === "amount" ? "A" : kind === "currency" ? "C" : "T";
