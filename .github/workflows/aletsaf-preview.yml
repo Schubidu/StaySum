@@ -1,0 +1,37 @@
+name: Aletsaf admin preview lifecycle
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, closed]
+
+permissions: {}
+
+jobs:
+  lifecycle:
+    if: >-
+      github.repository_id == '1484417083' &&
+      github.event.pull_request.head.repo.id == github.event.repository.id &&
+      (github.event.action == 'closed' || vars.STAYSUM_ADMIN_PREVIEWS_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: staysum-admin-client-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    environment: staysum-admin-pr-${{ github.event.pull_request.number }}
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+      id-token: write
+    steps:
+      # pull_request_target SHA is the trusted base commit. Never checkout head,
+      # install PR dependencies, download PR artifacts or evaluate PR scripts here.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Reconcile managed preview client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/aletsaf-preview.mjs
