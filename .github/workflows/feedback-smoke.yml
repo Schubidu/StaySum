@@ -1,0 +1,42 @@
+name: Feedback PoC smoke
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/feedback-smoke.yml'
+      - 'src/feedback/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: feedback-poc-smoke
+  cancel-in-progress: false
+
+jobs:
+  ingress:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/browser-poc'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      URL: https://staysum-training-poc.schult.workers.dev/v1/contributions
+      ORIGIN: https://feat-browser-poc-staysum.schult.workers.dev
+    steps:
+      - name: Verify CORS and reject private or malformed data
+        run: |
+          set -euo pipefail
+          curl --retry 2 --max-time 20 --fail -sS -D headers -o /dev/null -X OPTIONS "$URL" -H "Origin: $ORIGIN" -H "Access-Control-Request-Method: POST" -H "Access-Control-Request-Headers: Content-Type"
+          grep -i "^access-control-allow-origin: $ORIGIN" headers
+          status=$(curl --max-time 20 -sS -o response -w '%{http_code}' -H "Origin: $ORIGIN" -H "Content-Type: application/json" --data '{"schema":1,"model":"ngram-v6","examples":[{"tokens":["not-in-vocabulary"],"category":"accommodation"}]}' "$URL")
+          test "$status" = 400
+          status=$(curl --max-time 20 -sS -o response -w '%{http_code}' -H "Origin: https://foreign.invalid" -H "Content-Type: application/json" --data '{}' "$URL")
+          test "$status" = 403
+      - name: Verify valid synthetic example and deduplication
+        run: |
+          set -euo pipefail
+          # Reserved synthetic smoke marker. Never approve for training.
+          payload='{"schema":1,"model":"ngram-v6","examples":[{"tokens":["zimmer","zimmer","zimmer","zimmer","zimmer","zimmer"],"category":"accommodation"}]}'
+          curl --fail --max-time 20 -sS -H "Origin: $ORIGIN" -H "Content-Type: application/json" --data "$payload" "$URL" > first.json
+          curl --fail --max-time 20 -sS -H "Origin: $ORIGIN" -H "Content-Type: application/json" --data "$payload" "$URL" > second.json
+          node -e 'const a=require("./first.json"),b=require("./second.json");if(a.stored+a.notStored!==1||b.stored!==0||b.notStored!==1)process.exit(1);console.log("Synthetic smoke accepted; repeat not stored.")'

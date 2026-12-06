@@ -3,8 +3,8 @@ export type SourceLine = { id: string; page: number; text: string; box: SourceBo
 export type DocumentSource = { lines: SourceLine[]; pageCount: number };
 export const categories = ["accommodation", "breakfast", "lunch", "dinner", "other_food", "parking", "city_tax", "package", "other", "unknown"] as const;
 export type Category = typeof categories[number];
-// A reference must resolve to one exact occurrence on a source line.
-export type Evidence = { line: string; text: string };
+// A reference must resolve to one exact occurrence; offsets disambiguate repeated text.
+export type Evidence = { line: string; text: string; start?: number };
 export type Tax = { kind: "rate" | "exempt" | "outside_scope" | "unknown"; evidence?: Evidence };
 export type ExtractedItem = {
   description: Evidence;

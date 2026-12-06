@@ -1,0 +1,12 @@
+import type { Category } from "../invoice/model";
+export type Example = {tokens:string[];category:Exclude<Category,"unknown">};
+export type Contribution = {schema:1;model:"ngram-v6";examples:Example[]};
+export const modelVersion:"ngram-v6";
+export const maxExamples:number;
+export const maxBytes:number;
+export const previewOrigin:string;
+export const uploadUrl:string;
+export function publicTokens(text:string):string[];
+export function validExample(value:unknown):value is Example;
+export function validateContribution(value:unknown):value is Contribution;
+export function canonicalExample(example:Example):string;

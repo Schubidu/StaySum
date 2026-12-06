@@ -1,7 +1,7 @@
 /** Exact integer-cent arithmetic; ambiguous currency numbers remain unknown. */
 export function parseCents(input: string): bigint | null {
   let value = input.trim().replace(/^(?:EUR|€)\s*/i, "").replace(/\s*(?:EUR|€)$/i, "");
-  value = value.replace(/\u00a0/g, " ").trim();
+  value = value.replace(/[\u00a0\u202f]/g, " ").replace(/^−/, "-").trim();
   const negative = value.startsWith("-");
   if (negative || value.startsWith("+")) value = value.slice(1).trim();
   const comma = value.lastIndexOf(",");
@@ -10,7 +10,7 @@ export function parseCents(input: string): bigint | null {
   if (decimal < 0 || value.length - decimal !== 3) return null;
   const integerPart = value.slice(0, decimal);
   const centsPart = value.slice(decimal + 1);
-  // PDF.js normalizes non-breaking spaces to ordinary spaces. Only correctly
+  // Monetary grouping can use several space characters. Only correctly
   // grouped thousands are allowed; malformed grouping must never be truncated.
   if (integerPart.includes(" ")) {
     if (!/^\d{1,3}(?: \d{3})+$/.test(integerPart) || !/^\d{2}$/.test(centsPart)) return null;

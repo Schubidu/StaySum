@@ -11,3 +11,10 @@ coverage/
 .DS_Store
 
 .cloudflare/
+
+.training-private/
+benchmark-report/
+
+admin/.cloudflare/
+
+admin/.tanstack/
