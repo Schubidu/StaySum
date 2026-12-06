@@ -10,7 +10,7 @@ function harness(rows){
     return {bind:(decision,example,status)=>({run:async()=>{const r=rows.find(x=>x.example===example&&x.status===status);if(r)r.status=decision;return {success:true,meta:{changes:r?1:0}};}})};
   }}};
   const identity={session:{canReview:true}};
-  const admin=createAdminWorker({session:async()=>identity.session,start:async()=>{starts++;return {location:"https://auth.schult.dev/authorize?test=1",cookies:["__Host-staysum-login=test; Path=/; Secure; HttpOnly; SameSite=Lax"]};},logout:async()=>{logouts++;return {location:"/signed-out",cookies:[]};}});
+  const admin=createAdminWorker({session:async()=>identity.session,callback:async()=>({failure:"browser-binding"}),start:async()=>{starts++;return {location:"https://auth.schult.dev/authorize?test=1",cookies:["__Host-staysum-login=test; Path=/; Secure; HttpOnly; SameSite=Lax"]};},logout:async()=>{logouts++;return {location:"/signed-out",cookies:[]};}});
   const get=(path="/",options={})=>admin.fetch(new Request(origin+path,options),env);
   const decide=(row,decision,confirmed=true,site=origin)=>get("/decision",{method:"POST",headers:{Origin:site,"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({example:row.example,decision,...(confirmed?{confirmed:"yes"}:{})})});
   return {env,identity,admin,get,decide,reads:()=>reads,starts:()=>starts,logouts:()=>logouts};
@@ -51,6 +51,19 @@ describe("private learning administration",()=>{
     expect(h.logouts()).toBe(1);
     expect((await h.get("/signed-out")).status).toBe(200);
     expect(h.starts()).toBe(0);
+  });
+  it("exposes only fixed callback diagnostics in a preview, not production",async()=>{
+    const h=harness([]);
+    const path="/api/auth/aletsaf/callback?code=private-test-code&state=private-test-state";
+    const prod=await h.get(path);
+    expect(prod.status).toBe(403);
+    expect(await prod.text()).not.toContain("browser-binding");
+    const previewOrigin="https://pr-3.staysum-admin.schult.dev";
+    const preview=await h.admin.fetch(new Request(previewOrigin+path),{...h.env,ADMIN_ENV:"preview",ADMIN_ORIGIN:previewOrigin,ALETSAF_CLIENT_ID:"prv_"+"x".repeat(22)});
+    const body=await preview.text();
+    expect(preview.status).toBe(403);
+    expect(body).toContain("STAYSUM: browser-binding");
+    expect(body).not.toContain("private-test");
   });
   it("read-only scope cannot change a record",async()=>{
     const row=make(["parking","garage"],"parking"),h=harness([row]);

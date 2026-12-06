@@ -38,11 +38,13 @@ export function createAuth(fetcher=fetch){
   return {
     async start(request,env,config){
       const db=env.TRAINING;
-      const browser=random(),state=random(),verifier=random(),nonce=random(),expires=now()+300;
+      // Reuse the browser binding during concurrent/restarted login attempts.
+      // Each state remains independently one-time; one navigation cannot
+      // invalidate another pending state from the same browser.
+      const browser=getCookie(request,flowCookie)??random(),state=random(),verifier=random(),nonce=random(),expires=now()+300;
       const browserHash=await hash(browser),stateHash=await hash(state);
-      const old=getCookie(request,flowCookie);
       // Bound the auth table by expiry and a hard row cap. No invoice or token data.
-      await db.batch([db.prepare("DELETE FROM admin_login WHERE expires <= ?").bind(now()),db.prepare("DELETE FROM admin_sessions WHERE expires <= ?").bind(now()),...(old?[db.prepare("DELETE FROM admin_login WHERE browser_hash = ?").bind(await hash(old))]:[])]);
+      await db.batch([db.prepare("DELETE FROM admin_login WHERE expires <= ?").bind(now()),db.prepare("DELETE FROM admin_sessions WHERE expires <= ?").bind(now())]);
       const r=await db.prepare("INSERT INTO admin_login (state_hash,browser_hash,verifier,nonce,origin,client_id,expires) SELECT ?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM admin_login) < 1000").bind(stateHash,browserHash,verifier,nonce,config.origin,config.clientId,expires).run();
       if(!r.success||r.meta?.changes!==1)throw Error("Login capacity");
       const url=new URL(issuer+"/authorize");
@@ -51,21 +53,32 @@ export function createAuth(fetcher=fetch){
     },
     async callback(request,env,config){
       const url=new URL(request.url),state=url.searchParams.get("state"),code=url.searchParams.get("code"),browser=getCookie(request,flowCookie);
-      if(!browser||!tokenPattern.test(state??"")||!code||code.length>2048||url.searchParams.getAll("state").length!==1||url.searchParams.getAll("code").length!==1||url.searchParams.has("error"))return null;
+      if(url.searchParams.has("error"))return {failure:"provider-denied"};
+      if(!browser)return {failure:"browser-binding"};
+      if(!tokenPattern.test(state??"")||!code||code.length>2048||url.searchParams.getAll("state").length!==1||url.searchParams.getAll("code").length!==1)return {failure:"callback-parameters"};
+      const responseIssuer=url.searchParams.get("iss");
+      if(responseIssuer!==null&&(responseIssuer!==issuer||url.searchParams.getAll("iss").length!==1))return {failure:"callback-issuer"};
       const db=env.TRAINING;
       // Atomic one-time consume; exact browser, origin, client and state binding.
-      const login=await db.prepare("DELETE FROM admin_login WHERE state_hash = ? AND browser_hash = ? AND origin = ? AND client_id = ? AND expires > ? RETURNING verifier,nonce").bind(await hash(state),await hash(browser),config.origin,config.clientId,now()).first();
-      if(!login)return null;
-      const result=await json(await fetchProvider(fetcher,"/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"authorization_code",code,client_id:config.clientId,redirect_uri:config.origin+callbackPath,code_verifier:login.verifier,resource})}));
-      if(result.token_type?.toLowerCase()!=="bearer"||typeof result.id_token!=="string"||typeof result.access_token!=="string"||result.id_token.length>8192||result.access_token.length>8192||Object.hasOwn(result,"refresh_token"))return null;
-      const jwks=createLocalJWKSet(await json(await fetchProvider(fetcher,"/jwks")));
-      const id=(await jwtVerify(result.id_token,jwks,{issuer,audience:config.clientId,algorithms:["RS256"],typ:"JWT",requiredClaims:["sub","iat","exp","nonce"],maxTokenAge:"5m"})).payload;
-      const access=(await jwtVerify(result.access_token,jwks,{issuer,audience:resource,algorithms:["RS256"],typ:"at+jwt",requiredClaims:["sub","iat","exp","client_id","scope","jti"],maxTokenAge:"5m"})).payload;
-      if(id.nonce!==login.nonce||id.aud!==config.clientId||access.aud!==resource||access.client_id!==config.clientId||typeof id.sub!=="string"||!id.sub||id.sub!==access.sub||typeof access.scope!=="string"||typeof access.jti!=="string"||!access.jti)return null;
+      let consumed;
+      try{
+        consumed=await db.prepare("DELETE FROM admin_login WHERE state_hash = ? AND browser_hash = ? AND origin = ? AND client_id = ? AND expires > ? RETURNING verifier,nonce").bind(await hash(state),await hash(browser),config.origin,config.clientId,now()).all();
+      }catch{return {failure:"state-storage"};}
+      if(!consumed.success||!Array.isArray(consumed.results))return {failure:"state-storage"};
+      if(consumed.results.length!==1)return {failure:"state-binding"};
+      const login=consumed.results[0];
+      let result;
+      try{result=await json(await fetchProvider(fetcher,"/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"authorization_code",code,client_id:config.clientId,redirect_uri:config.origin+callbackPath,code_verifier:login.verifier,resource})}));}catch{return {failure:"token-exchange"};}
+      if(result.token_type?.toLowerCase()!=="bearer"||typeof result.id_token!=="string"||typeof result.access_token!=="string"||result.id_token.length>8192||result.access_token.length>8192||Object.hasOwn(result,"refresh_token"))return {failure:"token-response"};
+      let jwks,id,access;
+      try{jwks=createLocalJWKSet(await json(await fetchProvider(fetcher,"/jwks")));}catch{return {failure:"signing-keys"};}
+      try{id=(await jwtVerify(result.id_token,jwks,{issuer,audience:config.clientId,algorithms:["RS256"],typ:"JWT",requiredClaims:["sub","iat","exp","nonce"],maxTokenAge:"5m"})).payload;
+      access=(await jwtVerify(result.access_token,jwks,{issuer,audience:resource,algorithms:["RS256"],typ:"at+jwt",requiredClaims:["sub","iat","exp","client_id","scope","jti"],maxTokenAge:"5m"})).payload;}catch{return {failure:"token-signature"};}
+      if(id.nonce!==login.nonce||id.aud!==config.clientId||access.aud!==resource||access.client_id!==config.clientId||typeof id.sub!=="string"||!id.sub||id.sub!==access.sub||typeof access.scope!=="string"||typeof access.jti!=="string"||!access.jti)return {failure:"token-claims"};
       const scopes=access.scope.split(/\s+/).filter(Boolean);
-      if(!scopes.includes("training:read"))return null;
+      if(!scopes.includes("training:read"))return {failure:"token-scope"};
       const expires=Math.min(id.exp,access.exp,now()+300);
-      if(!Number.isSafeInteger(expires)||expires<=now())return null;
+      if(!Number.isSafeInteger(expires)||expires<=now())return {failure:"token-expired"};
       const session=random(),sessionHash=await hash(session);
       const old=getCookie(request,sessionCookie);
       if(old)await db.prepare("DELETE FROM admin_sessions WHERE session_hash = ?").bind(await hash(old)).run();

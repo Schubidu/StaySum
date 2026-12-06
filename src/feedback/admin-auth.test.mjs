@@ -16,12 +16,15 @@ function harness(){
             if(sql.startsWith("DELETE FROM admin_sessions WHERE session_hash"))sessions.delete(v[0]);
             return {success:true,meta:{changes:1}};
           },
-          first:async()=>{
+          all:async()=>{
             if(sql.startsWith("DELETE FROM admin_login")){
               const row=flows.get(v[0]);
-              if(!row||row.browser!==v[1]||row.origin!==v[2]||row.client!==v[3]||row.expires<=v[4])return null;
-              flows.delete(v[0]);return row;
+              if(!row||row.browser!==v[1]||row.origin!==v[2]||row.client!==v[3]||row.expires<=v[4])return {success:true,results:[]};
+              flows.delete(v[0]);return {success:true,results:[row]};
             }
+            throw Error("Unexpected query");
+          },
+          first:async()=>{
             if(sql.startsWith("SELECT can_review")){
               const row=sessions.get(v[0]);
               return row&&row.origin===v[1]&&row.client===v[2]&&row.expires>v[3]?row:null;
@@ -61,7 +64,7 @@ async function setup(overrides={}){
   expect(resource).toBe("https://staysum-admin.schult.dev/api");
   expect(start.cookies[0]).toContain("Secure; HttpOnly; SameSite=Lax");
   const callback=(state=authorize.searchParams.get("state"),cookie=cookieHeader(start.cookies[0]))=>auth.callback(new Request(origin+callbackPath+"?code=test-code&state="+state,{headers:{Cookie:cookie}}),h.env,h.config);
-  return {...h,auth,callback,tokenCalls:()=>tokenCalls,authorize};
+  return {...h,auth,callback,tokenCalls:()=>tokenCalls,authorize,start};
 }
 describe("Aletsaf admin authorization",()=>{
   it("checks config, rejects parent reuse and disabled or foreign origins",()=>{
@@ -73,18 +76,28 @@ describe("Aletsaf admin authorization",()=>{
   });
   it("consumes browser-bound state once, verifies both signed tokens and creates a short server session",async()=>{
     const h=await setup();
-    expect(await h.callback("wrong")).toBeNull();
-    expect(await h.callback(undefined,"")).toBeNull();
+    expect(await h.callback("wrong")).toEqual({failure:"callback-parameters"});
+    expect(await h.callback(undefined,"")).toEqual({failure:"browser-binding"});
     expect(h.tokenCalls()).toBe(0);
     const result=await h.callback();
     expect(result.location).toBe("/");
-    expect(await h.callback()).toBeNull();
+    expect(await h.callback()).toEqual({failure:"state-binding"});
     expect(h.tokenCalls()).toBe(1);
     const request=new Request(origin,{headers:{Cookie:cookieHeader(result.cookies[1])}});
     expect(await h.auth.session(request,h.env,h.config)).toEqual({canReview:true});
     expect(await h.auth.session(request,h.env,{...h.config,clientId:"prv_"+"z".repeat(22)})).toBeNull();
     await h.auth.logout(request,h.env);
     expect(await h.auth.session(request,h.env,h.config)).toBeNull();
+  });
+  it("keeps a stable browser binding across concurrent login attempts",async()=>{
+    const h=await setup();
+    const browserCookie=cookieHeader(h.start.cookies[0]);
+    const second=await h.auth.start(new Request(origin,{headers:{Cookie:browserCookie}}),h.env,h.config);
+    expect(cookieHeader(second.cookies[0])).toBe(browserCookie);
+    expect(new URL(second.location).searchParams.get("state")).not.toBe(h.authorize.searchParams.get("state"));
+    expect(h.flows.size).toBe(2);
+    expect((await h.callback()).location).toBe("/");
+    expect(h.tokenCalls()).toBe(1);
   });
   it("does not grant a review scope when only read is authorized",async()=>{
     const h=await setup({scope:"training:read"});
@@ -95,11 +108,11 @@ describe("Aletsaf admin authorization",()=>{
   it("rejects wrong nonce, wrong client, missing scope and foreign audience",async()=>{
     for(const override of [{nonce:"wrong"},{client:"wrong"},{scope:"training:review"}]){
       const h=await setup(override);
-      expect(await h.callback()).toBeNull();
+      expect(await h.callback()).toEqual({failure:override.scope?"token-scope":"token-claims"});
       expect(h.sessions.size).toBe(0);
     }
     const h=await setup({aud:"urn:wrong"});
-    await expect(h.callback()).rejects.toThrow();
+    expect(await h.callback()).toEqual({failure:"token-signature"});
     expect(h.sessions.size).toBe(0);
   });
 });
