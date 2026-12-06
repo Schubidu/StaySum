@@ -33,7 +33,7 @@ export function groupTextFragments(fragments: TextFragment[], page: number): Sou
 }
 
 
-export async function readPdfText(pdf:PDFDocumentProxy,transformMatrix:(a:number[],b:number[])=>number[],checkAbort:()=>void=()=>{}):Promise<DocumentSource>{
+export async function readPdfText(pdf:PDFDocumentProxy,transformMatrix:(a:number[],b:number[])=>readonly [number,number,number,number,number,number],checkAbort:()=>void=()=>{}):Promise<DocumentSource>{
   const lines: SourceLine[] = [];
   for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
     checkAbort();
