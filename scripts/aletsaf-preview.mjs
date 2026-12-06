@@ -1,4 +1,4 @@
-/* global process, fetch, URL, console, Buffer, AbortSignal */
+/* global process, fetch, URL, console, AbortSignal */
 import {readFile} from "node:fs/promises";
 import {pathToFileURL} from "node:url";
 
