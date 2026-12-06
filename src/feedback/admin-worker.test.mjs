@@ -97,6 +97,11 @@ describe("private learning administration",()=>{
     expect(html).toContain("parking garage");
     expect(html).toContain("Leistung nicht eindeutig");
     expect(html).toContain("Freigeben");
+    const document=new DOMParser().parseFromString(html,"text/html");
+    expect(document.querySelectorAll("script")).toHaveLength(0);
+    expect(document.querySelector('form[action="/decision"] input[name="example"]')?.getAttribute("value")).toBe(rows[0].example);
+    expect(document.querySelector('input[name="confirmed"]')?.required).toBe(true);
+    expect(document.querySelector('nav [aria-current="page"]')?.textContent).toBe("Offen");
     const exported=await h.get("/export");
     expect(exported.headers.get("Content-Disposition")).toContain("attachment");
     expect(await exported.json()).toEqual(rows);
