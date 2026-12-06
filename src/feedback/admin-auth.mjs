@@ -1,7 +1,7 @@
 import {createLocalJWKSet,jwtVerify} from "jose";
 
 export const issuer="https://auth.schult.dev";
-export const resource="urn:staysum:admin";
+export const resource="https://staysum-admin.schult.dev/api";
 export const callbackPath="/api/auth/aletsaf/callback";
 const parent="u7xQwxtLY7P9uPmnn4ZklSZS";
 const sessionCookie="__Host-staysum-session",flowCookie="__Host-staysum-login";
