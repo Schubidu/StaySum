@@ -61,3 +61,7 @@ See [PDF evaluation corpus](docs/pdf-corpus.md). Run `npm run benchmark:pdf` for
 ## Learning candidate evaluation
 
 See [operator learning workflow](docs/training-review.md). Quarantine screening and explicit operator approval precede candidate training. CI trains only a synthetic smoke example and checks both baseline and candidate against all 34 PDFs plus fixed phrase checks. No actual contribution or candidate weights go into CI or this public repository. Private approved snapshots are evaluated locally; the browser still uses the baseline. No automatic release.
+
+## Private training administration
+
+See [admin deployment and model return path](docs/admin.md). The dedicated Access-protected Worker lists, approves/rejects and exports minimized quarantine records; no public read endpoint and no automatic training/promotion. Cloudflare Access audience and exact operator mailbox are mandatory. The public browser still uses the bundled baseline.

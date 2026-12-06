@@ -4,6 +4,8 @@ The public ingestion endpoint remains write-only; there is no public reviewer en
 
 ## Review and approval
 
+The dedicated [admin Worker](admin.md) provides the protected listing, approval, rejection/revocation and complete snapshot export after deployment. The following manual D1 procedure remains an operator fallback.
+
 1. Use the authenticated Cloudflare D1 dashboard / API in the isolated EU PoC database to query a complete snapshot:
    
        SELECT example, status, received_day FROM training_quarantine ORDER BY example;
