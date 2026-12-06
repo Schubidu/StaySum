@@ -1,4 +1,5 @@
 import {createLocalJWKSet,jwtVerify} from "jose";
+import * as oidc from "openid-client";
 
 export const issuer="https://auth.schult.dev";
 export const resource="https://staysum-admin.schult.dev/api";
@@ -6,7 +7,7 @@ export const callbackPath="/api/auth/aletsaf/callback";
 const parent="u7xQwxtLY7P9uPmnn4ZklSZS";
 const sessionCookie="__Host-staysum-session",flowCookie="__Host-staysum-login";
 const tokenPattern=/^[A-Za-z0-9_-]{43}$/;
-const random=()=>base64url(crypto.getRandomValues(new Uint8Array(32)));
+const random=()=>oidc.randomState();
 function base64url(bytes){return btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
 async function hash(value){return base64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))));}
 const cookie=(name,value,maxAge)=>name+"="+value+"; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age="+maxAge;
@@ -33,22 +34,44 @@ async function json(response){
   for(const part of parts){bytes.set(part,offset);offset+=part.byteLength;}
   return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
 }
-const fetchProvider=(fetcher,path,init={})=>fetcher(issuer+path,{...init,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(10000)});
-export function createAuth(fetcher=fetch){
+// Pin network destinations to the configured issuer. Discovery is standard
+// OIDC, but unexpected endpoints or redirects must fail closed.
+const providerPaths=new Set(["/.well-known/openid-configuration","/token","/jwks"]);
+export function createAuth(fetcher=(input,init)=>fetch(input,init)){
+  const fetchProvider=async(input,init={})=>{
+    const url=new URL(input);
+    if(url.origin!==issuer||!providerPaths.has(url.pathname)||url.search||url.hash||url.username||url.password)throw Error("Unexpected provider endpoint");
+    const response=await fetcher(url.href,{...init,redirect:"error",signal:init.signal??AbortSignal.timeout(10000)});
+    // Bound provider responses without changing the OAuth library's validation.
+    const reader=response.body?.getReader();
+    if(!reader)return response;
+    const chunks=[];let size=0;
+    try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>65536){await reader.cancel();throw Error("Provider response too large");}chunks.push(value);}}
+    finally{reader.releaseLock();}
+    const bytes=new Uint8Array(size);let offset=0;
+    for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+    return new Response(bytes,{status:response.status,headers:response.headers});
+  };
+  async function configuration(config){
+    const c=await oidc.discovery(new URL(issuer),config.clientId,{id_token_signed_response_alg:"RS256",token_endpoint_auth_method:"none"},oidc.None(),{[oidc.customFetch]:fetchProvider,timeout:10,execute:[oidc.enableNonRepudiationChecks]});
+    const m=c.serverMetadata();
+    if(m.issuer!==issuer||m.authorization_endpoint!==issuer+"/authorize"||m.token_endpoint!==issuer+"/token"||m.jwks_uri!==issuer+"/jwks"||!m.code_challenge_methods_supported?.includes("S256"))throw Error("Unexpected Aletsaf metadata");
+    return c;
+  }
   return {
     async start(request,env,config){
       const db=env.TRAINING;
       // Reuse the browser binding during concurrent/restarted login attempts.
       // Each state remains independently one-time; one navigation cannot
       // invalidate another pending state from the same browser.
-      const browser=getCookie(request,flowCookie)??random(),state=random(),verifier=random(),nonce=random(),expires=now()+300;
+      const c=await configuration(config);
+      const browser=getCookie(request,flowCookie)??random(),state=oidc.randomState(),verifier=oidc.randomPKCECodeVerifier(),nonce=oidc.randomNonce(),expires=now()+300;
       const browserHash=await hash(browser),stateHash=await hash(state);
       // Bound the auth table by expiry and a hard row cap. No invoice or token data.
       await db.batch([db.prepare("DELETE FROM admin_login WHERE expires <= ?").bind(now()),db.prepare("DELETE FROM admin_sessions WHERE expires <= ?").bind(now())]);
       const r=await db.prepare("INSERT INTO admin_login (state_hash,browser_hash,verifier,nonce,origin,client_id,expires) SELECT ?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM admin_login) < 1000").bind(stateHash,browserHash,verifier,nonce,config.origin,config.clientId,expires).run();
       if(!r.success||r.meta?.changes!==1)throw Error("Login capacity");
-      const url=new URL(issuer+"/authorize");
-      url.search=new URLSearchParams({response_type:"code",client_id:config.clientId,redirect_uri:config.origin+callbackPath,scope:"openid training:read training:review",resource,state,nonce,code_challenge:await hash(verifier),code_challenge_method:"S256"}).toString();
+      const url=oidc.buildAuthorizationUrl(c,{redirect_uri:config.origin+callbackPath,scope:"openid training:read training:review",resource,state,nonce,code_challenge:await oidc.calculatePKCECodeChallenge(verifier),code_challenge_method:"S256"});
       return {location:url.href,cookies:[cookie(flowCookie,browser,300)]};
     },
     async callback(request,env,config){
@@ -67,13 +90,22 @@ export function createAuth(fetcher=fetch){
       if(!consumed.success||!Array.isArray(consumed.results))return {failure:"state-storage"};
       if(consumed.results.length!==1)return {failure:"state-binding"};
       const login=consumed.results[0];
-      let result;
-      try{result=await json(await fetchProvider(fetcher,"/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"authorization_code",code,client_id:config.clientId,redirect_uri:config.origin+callbackPath,code_verifier:login.verifier,resource})}));}catch{return {failure:"token-exchange"};}
+      let c,result;
+      try{c=await configuration(config);}catch{return {failure:"provider-discovery"};}
+      try{
+        // The atomic lookup above binds this exact state to the browser.
+        // openid-client handles response validation, PKCE, token exchange,
+        // ID-token claims and signature validation (non-repudiation enabled).
+        result=await oidc.authorizationCodeGrant(c,url,{expectedState:state,expectedNonce:login.nonce,pkceCodeVerifier:login.verifier,idTokenExpected:true},{resource});
+      }catch{return {failure:"oidc-grant"};}
       if(result.token_type?.toLowerCase()!=="bearer"||typeof result.id_token!=="string"||typeof result.access_token!=="string"||result.id_token.length>8192||result.access_token.length>8192||Object.hasOwn(result,"refresh_token"))return {failure:"token-response"};
-      let jwks,id,access;
-      try{jwks=createLocalJWKSet(await json(await fetchProvider(fetcher,"/jwks")));}catch{return {failure:"signing-keys"};}
-      try{id=(await jwtVerify(result.id_token,jwks,{issuer,audience:config.clientId,algorithms:["RS256"],typ:"JWT",requiredClaims:["sub","iat","exp","nonce"],maxTokenAge:"5m"})).payload;
-      access=(await jwtVerify(result.access_token,jwks,{issuer,audience:resource,algorithms:["RS256"],typ:"at+jwt",requiredClaims:["sub","iat","exp","client_id","scope","jti"],maxTokenAge:"5m"})).payload;}catch{return {failure:"token-signature"};}
+      const id=result.claims();
+      let access;
+      try{
+        const jwks=createLocalJWKSet(await json(await fetchProvider(issuer+"/jwks")));
+        access=(await jwtVerify(result.access_token,jwks,{issuer,audience:resource,algorithms:["RS256"],typ:"at+jwt",requiredClaims:["sub","iat","exp","client_id","scope","jti"],maxTokenAge:"5m"})).payload;
+      }catch{return {failure:"token-signature"};}
+      if(!id||typeof id.iat!=="number"||id.iat<now()-300)return {failure:"token-claims"};
       if(id.nonce!==login.nonce||id.aud!==config.clientId||access.aud!==resource||access.client_id!==config.clientId||typeof id.sub!=="string"||!id.sub||id.sub!==access.sub||typeof access.scope!=="string"||typeof access.jti!=="string"||!access.jti)return {failure:"token-claims"};
       const scopes=access.scope.split(/\s+/).filter(Boolean);
       if(!scopes.includes("training:read"))return {failure:"token-scope"};

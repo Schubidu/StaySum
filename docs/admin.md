@@ -31,3 +31,7 @@ The operator has configured the parent resource, user assignment, preview worklo
 The trusted GitHub lifecycle requires a workflow-specific Actions event policy allowing `pull_request_target`. Do not grant the event to unrelated workflows. A startup failure with no jobs must be resolved at the repository policy layer before debugging Aletsaf.
 
 Callback diagnostics in native previews are restricted to fixed stage codes. Do not include request parameters, cookies, tokens, identities or exception details. Repeated login navigation reuses an existing browser binding and keeps independently one-time states until expiry; callbacks still require the exact matching browser, client, origin and unexpired state. Production returns a generic error.
+
+## Target architecture
+
+The public analysis remains a browser-local React 19 / Vite SPA, with TanStack Router file-based routing planned. The admin target is a separate React 19 / TanStack Start application in the same npm workspace, with shared UI primitives and training contract only where reuse is real. Keep browser invoice processing out of the admin bundle. Adopt `openid-client` for OIDC Discovery, PKCE, authorization URL and code grant, and signed ID-token validation. `jose` verifies the resource-specific access JWT; StaySum retains only opaque, short-lived, browser-bound server sessions. First validate OIDC in the existing isolated admin Worker before changing its framework. No production enablement, no weakening of authorization. Framework migration is a separate acceptance step.

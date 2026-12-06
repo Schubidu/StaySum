@@ -45,12 +45,14 @@ async function setup(overrides={}){
   const jwk={...await exportJWK(pair.publicKey),kid:"test-key",alg:"RS256",use:"sig"};
   let authorize,tokenCalls=0;
   const auth=createAuth(async(url,init)=>{
+    if(url===issuer+"/.well-known/openid-configuration")return Response.json({issuer,authorization_endpoint:issuer+"/authorize",token_endpoint:issuer+"/token",jwks_uri:issuer+"/jwks",response_types_supported:["code"],id_token_signing_alg_values_supported:["RS256"],token_endpoint_auth_methods_supported:["none"],code_challenge_methods_supported:["S256"],authorization_response_iss_parameter_supported:true});
     if(url===issuer+"/jwks")return Response.json({keys:[jwk]});
     expect(url).toBe(issuer+"/token");
     tokenCalls++;
-    const body=init.body;
+    const body=new URLSearchParams(init.body);
     expect(body.get("client_id")).toBe(clientId);
     expect(body.get("redirect_uri")).toBe(origin+callbackPath);
+    expect(body.get("resource")).toBe(resource);
     expect(body.get("code_verifier")).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const now=Math.floor(Date.now()/1000);
     const sign=(payload,aud,typ)=>new SignJWT(payload).setProtectedHeader({alg:"RS256",kid:"test-key",typ}).setIssuer(issuer).setAudience(aud).setSubject("test-user").setIssuedAt(now).setExpirationTime(now+240).sign(pair.privateKey);
@@ -63,7 +65,7 @@ async function setup(overrides={}){
   expect(authorize.searchParams.get("resource")).toBe("https://staysum-admin.schult.dev/api");
   expect(resource).toBe("https://staysum-admin.schult.dev/api");
   expect(start.cookies[0]).toContain("Secure; HttpOnly; SameSite=Lax");
-  const callback=(state=authorize.searchParams.get("state"),cookie=cookieHeader(start.cookies[0]))=>auth.callback(new Request(origin+callbackPath+"?code=test-code&state="+state,{headers:{Cookie:cookie}}),h.env,h.config);
+  const callback=(state=authorize.searchParams.get("state"),cookie=cookieHeader(start.cookies[0]))=>auth.callback(new Request(origin+callbackPath+"?code=test-code&state="+state+"&iss="+encodeURIComponent(issuer),{headers:{Cookie:cookie}}),h.env,h.config);
   return {...h,auth,callback,tokenCalls:()=>tokenCalls,authorize,start};
 }
 describe("Aletsaf admin authorization",()=>{
@@ -108,7 +110,7 @@ describe("Aletsaf admin authorization",()=>{
   it("rejects wrong nonce, wrong client, missing scope and foreign audience",async()=>{
     for(const override of [{nonce:"wrong"},{client:"wrong"},{scope:"training:review"}]){
       const h=await setup(override);
-      expect(await h.callback()).toEqual({failure:override.scope?"token-scope":"token-claims"});
+      expect(await h.callback()).toEqual({failure:override.nonce?"oidc-grant":override.scope?"token-scope":"token-claims"});
       expect(h.sessions.size).toBe(0);
     }
     const h=await setup({aud:"urn:wrong"});
