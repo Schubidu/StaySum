@@ -11,12 +11,12 @@ export default defineConfig(({isPreview})=>{
   const client=preview?process.env.STAYSUM_ADMIN_CLIENT_ID:"u7xQwxtLY7P9uPmnn4ZklSZS";
   if(!database||!/^[a-f0-9-]{36}$/.test(database)||!origin||!client||(preview&&(database===productionDatabase||!/^https:\/\/pr-[1-9]\d*\.staysum-admin\.schult\.dev$/.test(origin)||!/^prv_[A-Za-z0-9_-]{22}$/.test(client))))throw new Error("Missing isolated admin config");
   return {worker:{
-    name:"staysum-admin",entrypoint:"../src/feedback/admin-worker.mjs",compatibilityDate:"2026-11-15",
+    name:"staysum-admin",entrypoint:"../src/feedback/admin-worker.mjs",compatibilityDate:"2026-11-15",observability:{enabled:false},logpush:false,workersDev:false,
     env:{
       TRAINING:bindings.d1({id:database}),
-      ADMIN_ENABLED:preview?"true":"false",
-      ADMIN_ENV:preview?"preview":"production",
-      ADMIN_ORIGIN:origin,ALETSAF_CLIENT_ID:client
+      ADMIN_ENABLED:bindings.text(preview?"true":"false"),
+      ADMIN_ENV:bindings.text(preview?"preview":"production"),
+      ADMIN_ORIGIN:bindings.text(origin),ALETSAF_CLIENT_ID:bindings.text(client)
     }
   }};
 });
