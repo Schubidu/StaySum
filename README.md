@@ -53,3 +53,7 @@ The PoC upload Worker is deployed separately (staysum-training-poc, source src/f
 ### Review UX
 
 The summary groups are directly expandable. Unresolved charges/rows appear first, with original evidence available in a modal editor. Tax choices are document-backed occurrences, including 0%, exempt, outside scope and unknown; no category-based rates. Amount basis and row role remain editable without exposing technical IDs. Edits apply atomically on confirmation and reset feedback consent. The review UI does not change the extraction/qualification algorithm or invent amounts. Real-device usability remains to be verified.
+
+## PDF evaluation corpus
+
+See [PDF evaluation corpus](docs/pdf-corpus.md). Run `npm run benchmark:pdf` for the fixed 30-case synthetic PDF baseline, including expected abstentions and unsupported layouts. The initial report is informational; existing targeted tests remain gating. The corpus is never training data.

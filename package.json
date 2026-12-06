@@ -16,7 +16,8 @@
     "check": "npm run lint && npm run typecheck && npm run test && npm run build",
     "deploy": "cf deploy ./dist",
     "deploy:preview": "cf previews deploy ./dist",
-    "deploy:check": "cf deploy ./dist --dry-run"
+    "deploy:check": "cf deploy ./dist --dry-run",
+    "benchmark:pdf": "vitest run src/benchmark/pdf-corpus.test.ts"
   },
   "dependencies": {
     "pdfjs-dist": "6.5.438",
