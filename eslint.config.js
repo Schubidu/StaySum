@@ -6,7 +6,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist/**", "coverage/**", ".training-private/**", "benchmark-report/**"] },
+  { ignores: ["src/routeTree.gen.ts", "dist/**", "coverage/**", ".training-private/**", "benchmark-report/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   { files: ["src/feedback/*.mjs"], languageOptions: { globals: { ...globals.browser } } },
