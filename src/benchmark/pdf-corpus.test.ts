@@ -15,9 +15,9 @@ const fontDir=join(dirname(require.resolve("pdfjs-dist/package.json")),"standard
 const ordered=<T,>(v:T[])=>v.map(x=>JSON.stringify(x)).sort();
 const number=(n:bigint|null)=>n===null?null:Number(n);
 describe("PDF corpus: real PDF.js text extraction, then local PoC",()=>{
-  it("measures 30 fixed synthetic cases and preserves the report",async()=>{
-    expect(pdfFixtures).toHaveLength(30);
-    expect(new Set(pdfFixtures.map(c=>c.id)).size).toBe(30);
+  it("measures 34 fixed synthetic cases and preserves the report",async()=>{
+    expect(pdfFixtures).toHaveLength(34);
+    expect(new Set(pdfFixtures.map(c=>c.id)).size).toBe(34);
     const results=[];
     for(const fixture of pdfFixtures){
       const loading=getDocument({data:fixturePdf(fixture.pages),standardFontDataUrl:fontDir,useSystemFonts:true});
@@ -48,9 +48,9 @@ describe("PDF corpus: real PDF.js text extraction, then local PoC",()=>{
       await mkdir("benchmark-report",{recursive:true});
       await writeFile("benchmark-report/pdf-corpus.json",JSON.stringify(report,null,2));
     }
-    expect(results).toHaveLength(30);
+    expect(results).toHaveLength(34);
     // Freeze known failures from the initial measured baseline, not just a score.
-    const knownFailures=new Set(["11-reordered-columns","12-unit-price-quantity","26-separate-tax-summary"]);
+    const knownFailures=new Set<string>();
     expect(results.filter(x=>!x.pass&&!knownFailures.has(x.id)).map(x=>x.id)).toEqual([]);
   },120_000);
 });

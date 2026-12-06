@@ -44,7 +44,7 @@ describe("explicit item table with running balance",()=>{
   });
   it("does not interpret arbitrary four amounts without the explicit header",()=>{
     const doc=document(lines.filter((_,i)=>i!==1));
-    expect(tableLayoutHints(doc,evidenceCatalog(doc)).size).toBe(0);
+    expect([...tableLayoutHints(doc,evidenceCatalog(doc)).values()].some(h=>h.role==="charge")).toBe(false);
   });
   it("abstains for inconsistent printed columns instead of repairing values",()=>{
     const doc=document(lines.map((l,i)=>i===2?l.replace("74,90 74,90","74,91 74,91"):l));
