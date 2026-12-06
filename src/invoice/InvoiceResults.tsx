@@ -3,7 +3,7 @@ import type { DocumentSource } from "./model";
 import type { LoadedInvoice } from "./pdf";
 import type { ReviewPlan,ReviewRow } from "./poc";
 import type { summarize } from "./summary";
-import { cents,labels,lineDescription,money,reviewReason,rowTax,taxLabel } from "./review-view";
+import { displayAmount,labels,lineDescription,money,reviewReason,rowTax,sourceLine,taxLabel } from "./review-view";
 import PositionEditor from "./PositionEditor";
 import PdfPreview from "./PdfPreview";
 
@@ -28,12 +28,12 @@ export default function InvoiceResults({doc,plan,result,pdf,onUpdate}:{doc:Docum
     setEditing(null);setNotice("Position aktualisiert. Summen neu berechnet.");
   }
   function rowButton(row:ReviewRow){
-    const amount=cents(plan,row.gross);
+    const amount=row.gross?displayAmount(plan,row.gross):null;
     const reason=reviewReason(plan,row);
-    const fallback=row.amountIds.length===1?cents(plan,row.amountIds[0]!):null;
+    const fallback=row.amountIds.length===1?displayAmount(plan,row.amountIds[0]!):null;
     return <button className="position-button" key={row.source} onClick={()=>edit(row)}>
-      <span className="position-label"><strong>{lineDescription(doc,plan,row)}</strong><small>{reason??(row.role==="charge"?taxLabel(rowTax(plan,row)):"Seite "+(doc.lines.find(l=>l.id===row.source)?.page??"?"))}</small></span>
-      <span className="position-amount">{amount!==null?money(amount):fallback!==null?<>{money(fallback)}<small>Betrag offen</small></>:"—"}</span><span className="chevron" aria-hidden="true">›</span>
+      <span className="position-label"><strong>{lineDescription(doc,plan,row)}</strong><small>{reason??(row.role==="charge"?taxLabel(rowTax(plan,row)):"Seite "+(sourceLine(doc,row.source)?.page??"?"))}</small></span>
+      <span className="position-amount">{amount!==null?amount:fallback!==null?<>{fallback}<small>Betrag offen</small></>:"—"}</span><span className="chevron" aria-hidden="true">›</span>
     </button>;
   }
   return <section className="invoice-results">

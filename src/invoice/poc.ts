@@ -1,7 +1,9 @@
 import type { Category, DocumentSource, Extraction } from "./model";
-import { evidenceCatalog, decodeSelection } from "./evidence-catalog";
+import { candidatesByLine, evidenceCatalog, decodeSelection } from "./evidence-catalog";
 import type { Candidate } from "./evidence-catalog";
-import { structureHints } from "./structure-hints";
+import { continuationDescription, rowTaxEvidence, taxLegends } from "./structure-hints";
+import { currencyEvidence } from "./currency";
+import { grossLabel, netLabel } from "./row-labels";
 import { tableLayoutHints } from "./table-layout";
 import { parseCents } from "./money";
 import { trainCategoryClassifier } from "../classifier/train";
@@ -14,29 +16,6 @@ export type ReviewRow = {
 };
 export type ReviewPlan = {currency:string; rows:ReviewRow[]; candidates:Candidate[]; notes:string[]};
 
-function explicitBasis(doc:DocumentSource,index:number):"gross"|"net"|undefined {
-  const row=doc.lines[index]!;
-  // A single amount explicitly labeled on the row, or a preceding amount
-  // header with exactly one basis. Never use a tax rate as a basis.
-  const text=row.text;
-  const gross=/\b(?:brutto|gross)\b/i.test(text),net=/\b(?:netto|net)\b/i.test(text);
-  if(gross!==net)return gross?"gross":"net";
-  if(gross&&net)return;
-  for(let i=index-1;i>=0;i--){
-    const line=doc.lines[i]!;
-    if(line.page!==row.page)break;
-    if(/^(?:(?:leistung|description|betrag|amount|preis|price)\s*[|:/-]?\s*)?(?:brutto|gross|netto|net)(?:\s+(?:charges|amount|price|betrag|leistungen|\/ tax code))?\s*$/i.test(line.text.trim())){
-      return /\b(?:brutto|gross)\b/i.test(line.text)?"gross":"net";
-    }
-  }
-}
-
-function nonCharge(text:string):boolean {
-  return /^(?:kreditkarte|ec[- ]karte|visa|mastercard|zahlung|payment|deposit|anzahlung|subtotal|übertrag|tax summary|steuerübersicht|mwst[- ]?übersicht|ust[- ]?übersicht)\b/i.test(text.trim());
-}
-function totalLabel(text:string):boolean {
-  return /^(?:gesamt(?:betrag|summe)?|summe|total|endbetrag|rechnungsendbetrag)\s*:?\s*(?:EUR|€)?\s*[+-]?\d/i.test(text.trim());
-}
 function suspicious(text:string):boolean {
   return text.split(/\s+/).some(t=>/^[0-9OIl]+[,.][0-9OIl]{2}$/.test(t)&&/[OIl]/.test(t)&&/\d/.test(t));
 }
@@ -44,39 +23,42 @@ function suspicious(text:string):boolean {
 export function analyzeDocument(doc:DocumentSource,local:Record<string,Category>={},classifier=trainCategoryClassifier()):ReviewPlan {
   const candidates=evidenceCatalog(doc);
   const table=tableLayoutHints(doc,candidates);
+  const byLine=candidatesByLine(candidates);
+  const byId=new Map(candidates.map(candidate=>[candidate.id,candidate]));
+  const lines=new Map(doc.lines.map(line=>[line.id,line]));
+  const definitions=taxLegends(doc,byLine);
   const notes:string[]=[];
   const rows:ReviewRow[]=[];
   const unassigned:ReviewRow[]=[];
   for(const [index,line] of doc.lines.entries()){
-    const amounts=candidates.filter(c=>c.line===line.id&&c.kind==="amount");
+    const localEvidence=byLine.get(line.id)??[];
+    const amounts=localEvidence.filter(c=>c.kind==="amount");
     if(!amounts.length&&!suspicious(line.text))continue;
-    const hint=structureHints(doc,line);
-    const description=hint.description??line.id;
-    const source=doc.lines.find(l=>l.id===description)!;
+    const previous=doc.lines[index-1];
+    const description=continuationDescription(previous,line,localEvidence,byLine.get(previous?.id??"")??[])??line.id;
+    const source=lines.get(description)!;
     const layout=table.get(line.id);
     const descriptionText=layout?.descriptionText??source.text;
     // Generic discount labels without an identifiable service are not allocated.
     const ambiguousDiscount=/\b(?:discount|rabatt|nachlass)\b/i.test(descriptionText)&&!/\b(?:room|zimmer|logis|breakfast|frühstück|parking|garage|lunch|dinner|mittagessen|abendessen)\b/i.test(descriptionText);
     const category=local[description]??(ambiguousDiscount?"unknown":classifier.classify(descriptionText).category);
-    const row:ReviewRow={source:line.id,description,role:"review",category,gross:"",net:"",vat:"",tax:hint.tax??"",amountIds:amounts.map(c=>c.id)};
+    const row:ReviewRow={source:line.id,description,role:"review",category,gross:"",net:"",vat:"",tax:rowTaxEvidence(line,localEvidence,definitions,layout?.trailingRateColumn??false)??"",amountIds:amounts.map(c=>c.id)};
     rows.push(row);
-    if(layout){
-      row.role=layout.role;row.gross=layout.gross??"";row.net=layout.net??"";row.vat=layout.vat??"";row.tax=layout.tax??"";
+    if(layout?.role){
+      row.role=layout.role;row.gross=layout.gross??"";row.net=layout.net??"";row.vat=layout.vat??"";row.tax=layout.tax??row.tax;
       if(layout.note){row.note=layout.note;notes.push(layout.note);}
       if(layout.role==="charge"&&category==="unknown")row.note="Leistung nicht eindeutig zugeordnet; ausgewiesener Betrag bleibt berücksichtigt.";
       continue;
     }
     if(!amounts.length){row.note="Betrag möglicherweise unleserlich.";continue;}
-    if(hint.role==="ignore"||nonCharge(line.text)){row.role="ignore";continue;}
-    if(amounts.length===1&&(hint.role==="invoice_total"||totalLabel(line.text))){
-      if(/\b(?:netto|net)\b/i.test(line.text)){row.note="Nettosumme ist keine Bruttorechnungssumme.";continue;}
-      row.role="total";row.gross=amounts[0]!.id;continue;
-    }
-    // A printed tax summary is not a service, but do not silently drop it.
     if(category==="unknown"){row.note="Leistung oder Zeilentyp nicht eindeutig erkannt.";continue;}
-    if(hint.amounts){row.role="charge";Object.assign(row,hint.amounts);continue;}
     if(amounts.length!==1){row.note="Mehrere Beträge: Spaltenzuordnung prüfen.";continue;}
-    const basis=explicitBasis(doc,index);
+    const gross=grossLabel.test(line.text),net=netLabel.test(line.text);
+    if((gross&&net)||(layout?.basis&&(gross||net)&&layout.basis!==(gross?"gross":"net"))){
+      row.note="Widersprüchliche Netto-/Bruttoangaben.";
+      continue;
+    }
+    const basis=gross?"gross":net?"net":layout?.basis;
     if(basis){row.role="charge";row[basis]=amounts[0]!.id;continue;}
     row.note="Netto-/Bruttobasis nicht eindeutig ausgewiesen.";
     unassigned.push(row);
@@ -84,8 +66,10 @@ export function analyzeDocument(doc:DocumentSource,local:Record<string,Category>
   // An exact match is only a provisional basis suggestion, never proof.
   // Never apply it if there are other unreviewed monetary rows or net-only items.
   const totals=rows.filter(r=>r.role==="total");
-  if(totals.length===1&&unassigned.length&&rows.every(r=>r.role!=="review"||unassigned.includes(r))&&rows.every(r=>r.role!=="charge"||r.gross)){
-    const cents=(id:string)=>parseCents(candidates.find(c=>c.id===id)?.text??"");
+  const {euros,conflict}=currencyEvidence(doc,candidates,
+    new Set(rows.filter(r=>r.role!=="ignore").map(r=>r.source)),new Set(totals.map(r=>r.source)));
+  if(euros.length&&totals.length===1&&unassigned.length&&rows.indexOf(unassigned.at(-1)!)<rows.indexOf(totals[0]!)&&rows.filter(r=>r.role==="review").length===unassigned.length&&rows.every(r=>r.role!=="charge"||r.gross)){
+    const cents=(id:string)=>parseCents(byId.get(id)?.text??"");
     const total=cents(totals[0]!.gross);
     const grossIds=rows.filter(r=>r.role==="charge").map(r=>r.gross).concat(unassigned.map(r=>r.amountIds[0]!));
     const values=grossIds.map(cents);
@@ -94,12 +78,8 @@ export function analyzeDocument(doc:DocumentSource,local:Record<string,Category>
       notes.push("Bei einzelnen Positionen wurde Brutto aus dem Summenabgleich vorgeschlagen; dies ist kein Nachweis der korrekten Betragsbasis.");
     }
   }
-  // EUR-only PoC: never relabel an explicitly foreign or mixed-currency
-  // monetary row (including totals) as euros. Ambiguous documents stay blocked.
-  const foreignCurrency=/\b(?:USD|GBP|CHF|JPY|CAD|AUD|NZD|CNY|HKD|SGD|SEK|NOK|DKK|PLN|CZK|HUF|RON|TRY|INR|AED|ZAR|BRL|MXN|KRW|RUB|ILS|THB|IDR|TWD|ISK|SAR)\b|[$£¥₹₽₩₺]/i;
-  const conflict=rows.some(r=>r.role!=="ignore"&&foreignCurrency.test(doc.lines.find(l=>l.id===r.source)?.text??""));
   if(conflict)notes.push("Fremde oder gemischte Währung: EUR-Auswertung nicht zulässig.");
-  return {currency:conflict?"":candidates.find(c=>c.kind==="currency")?.id??"",rows,candidates,notes};
+  return {currency:euros[0]?.id??"",rows,candidates,notes};
 }
 
 export function extractionFromPlan(doc:DocumentSource,plan:ReviewPlan):Extraction {
@@ -107,8 +87,13 @@ export function extractionFromPlan(doc:DocumentSource,plan:ReviewPlan):Extractio
   const unresolved=[...plan.notes];
   if(totals.length!==1||!totals[0]?.gross)unresolved.push("Rechnungssumme nicht eindeutig ausgewählt.");
   const items=[];
+  const lines=new Map(doc.lines.map(line=>[line.id,line]));
+  const {euros}=currencyEvidence(doc,evidenceCatalog(doc),
+    new Set(plan.rows.filter(row=>row.role!=="ignore").map(row=>row.source)),
+    new Set(totals.length===1&&totals[0]?.gross?[totals[0].source]:[]));
+  if(!euros.some(candidate=>candidate.id===plan.currency))throw Error("Keine eindeutige EUR-Angabe für die ausgewählten Beträge.");
   for(const row of plan.rows){
-    const text=doc.lines.find(l=>l.id===row.source)?.text??row.source;
+    const text=lines.get(row.source)?.text??row.source;
     if(row.role==="review"){unresolved.push("Nicht zugeordnet: "+text);continue;}
     if(row.role!=="charge")continue;
     if(!row.gross&&!row.net){unresolved.push("Betragsbasis fehlt: "+text);continue;}

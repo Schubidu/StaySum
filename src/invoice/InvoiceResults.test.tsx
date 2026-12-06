@@ -67,3 +67,52 @@ describe("group-first invoice correction",()=>{
     expect(within(screen.getByRole("region",{name:"Zu prüfen"})).getByRole("button",{name:/Frühstück Getränke.*Bruttobetrag fehlt/})).toBeVisible();
   });
 });
+
+it("mounts tax options only for the open editor on a 320-row invoice",()=>{
+  const texts=["EUR","Gross | VAT rate",...Array.from({length:320},()=> "Room 10.00 7%"),"Invoice total 3200.00"];
+  const doc:DocumentSource={pageCount:1,lines:texts.map((text,index)=>({
+    id:String(index),page:1,text,box:{x:0,y:0,width:1,height:1}
+  }))};
+  const plan=analyzeDocument(doc);
+  const {container}=render(<Harness doc={doc} initial={plan}/>);
+  expect(container.querySelectorAll("select")).toHaveLength(0);
+  const group=screen.getByRole("button",{name:/Übernachtung 7 % · 320 Positionen/});
+  fireEvent.click(group);
+  const first=group.parentElement!.querySelector<HTMLButtonElement>(".position-button")!;
+  fireEvent.click(first);
+  const editor=screen.getByRole("dialog");
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(within(editor).getByLabelText("Steuersatz / Steuerbehandlung").querySelectorAll("option")).toHaveLength(321);
+  fireEvent.click(within(editor).getByRole("button",{name:"Abbrechen"}));
+  expect(container.querySelectorAll("select")).toHaveLength(0);
+});
+
+it("shows source amounts without labeling an unsupported currency as EUR",()=>{
+  const doc:DocumentSource={pageCount:1,lines:["Currency: USD","Room gross 100.00","Invoice total 100.00"].map((text,index)=>({
+    id:String(index),page:1,text,box:{x:0,y:0,width:1,height:1}
+  }))};
+  const plan=analyzeDocument(doc);
+  const {container}=render(<InvoiceResults doc={doc} plan={plan} pdf={null} onUpdate={()=>{}}/>);
+  const button=container.querySelector<HTMLButtonElement>(".position-button")!;
+  fireEvent.click(button);
+  expect(within(screen.getByRole("dialog")).getByText("100.00",{exact:true})).toBeVisible();
+  expect(container.textContent).not.toContain("€");
+});
+
+it("shows both exact-span amount choices with a review explanation",()=>{
+  const doc:DocumentSource={pageCount:1,lines:["EUR","Gross","Room 1 200,00","Invoice total 200,00"].map((text,index)=>({
+    id:String(index),page:1,text,box:{x:0,y:0,width:1,height:1}
+  }))};
+  const plan=analyzeDocument(doc);
+  render(<Harness doc={doc} initial={plan}/>);
+  fireEvent.click(within(screen.getByRole("region",{name:"Zu prüfen"})).getByRole("button",{name:/Room/}));
+  const editor=screen.getByRole("dialog");
+  expect(within(editor).getByText(/Tausendergruppe oder eine getrennte Mengenspalte/)).toBeVisible();
+  fireEvent.change(within(editor).getByLabelText("Was ist diese Zeile?"),{target:{value:"charge"}});
+  const amount=within(editor).getByLabelText("Bruttobetrag");
+  expect(within(amount).getByRole("option",{name:/1\.200,00/})).toBeInTheDocument();
+  const smaller=within(amount).getByRole<HTMLOptionElement>("option",{name:/^200,00/});
+  fireEvent.change(amount,{target:{value:smaller.value}});
+  fireEvent.click(within(editor).getByRole("button",{name:"Übernehmen"}));
+  expect(screen.getByText("Rechnerisch stimmig · Zuordnungen prüfen")).toBeVisible();
+});

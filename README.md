@@ -56,7 +56,7 @@ The summary groups are directly expandable. Unresolved charges/rows appear first
 
 ## PDF evaluation corpus
 
-See [PDF evaluation corpus](docs/pdf-corpus.md). Run `npm run benchmark:pdf` for the fixed 34-case synthetic PDF corpus, including expected abstentions and unsupported layouts. The per-case gate checks every fixed synthetic case. No source invoice or generated benchmark output is training data. The corpus is never training data.
+See [PDF evaluation corpus](docs/pdf-corpus.md). Run `npm run benchmark:pdf` for the fixed 39-case synthetic PDF corpus, including expected abstentions and unsupported layouts. The per-case gate checks every fixed synthetic case. No source invoice or generated benchmark output is training data. The corpus is never training data.
 
 ## Learning candidate evaluation
 

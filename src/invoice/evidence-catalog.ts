@@ -3,14 +3,29 @@ import type { Category, DocumentSource, Evidence, Extraction, Tax } from "./mode
 import { parseCents } from "./money";
 
 type Kind = "amount" | "currency" | "rate" | "exempt" | "outside_scope";
-export type Candidate = Evidence & { id: string; kind: Kind; start: number };
+export type Candidate = Evidence & { id: string; kind: Kind; start: number; ambiguous?: true };
 
 // Lexical candidates only, not invoice positions. Every source line remains visible.
 // Never normalize OCR errors or infer a tax rate from the category.
+export function candidatesByLine(candidates: Candidate[]): Map<string, Candidate[]> {
+  const index = new Map<string, Candidate[]>();
+  for (const candidate of candidates) {
+    const group = index.get(candidate.line);
+    if (group) group.push(candidate);
+    else index.set(candidate.line, [candidate]);
+  }
+  return index;
+}
+
 export function evidenceCatalog(document: DocumentSource): Candidate[] {
   const candidates: Candidate[] = [];
-  const pattern = /(?<![\p{L}\d.,+−-])(?:\d{1,2}(?:[.,]\d{1,2})?\s*%|(?:[+−-]\s*)?(?:\d{1,3}(?:[., ]\d{3})+|\d+)[.,]\d{2})(?![\p{L}\d.,%])|(?:\bEUR\b|€)|\bnicht steuerbar\b|\bnot subject to vat\b|\boutside (?:the )?scope\b|\bsteuerfrei\b|\b(?:tax|vat) exempt\b/giu;
+  const pattern = /(?<![\p{L}\d.,+−-])(?:\d{1,2}(?:[.,]\d{1,2})?\s*%|(?:[+−-]\s*)?(?:\d{1,3}(?:[., \u00a0\u202f]\d{3})+|\d+)[.,]\d{2})(?![\p{L}\d.,%])|(?:\bEUR\b|€)|\bnicht steuerbar\b|\bnot subject to vat\b|\boutside (?:the )?scope\b|\bsteuerfrei\b|\b(?:tax|vat) exempt\b/giu;
   const counts: Record<string, number> = {};
+  function add(line: string, text: string, start: number, kind: Kind, ambiguous?: true) {
+    const prefix = kind === "amount" ? "A" : kind === "currency" ? "C" : "T";
+    counts[prefix] = (counts[prefix] ?? 0) + 1;
+    candidates.push({ id: prefix + counts[prefix], kind, line, text, start, ...(ambiguous && { ambiguous }) });
+  }
   for (const line of document.lines) {
     for (const m of line.text.matchAll(pattern)) {
       const text = m[0], lower = text.toLowerCase();
@@ -24,9 +39,13 @@ export function evidenceCatalog(document: DocumentSource): Candidate[] {
       }
       else if (parseCents(text) !== null) kind = "amount";
       else continue;
-      const prefix = kind === "amount" ? "A" : kind === "currency" ? "C" : "T";
-      counts[prefix] = (counts[prefix] ?? 0) + 1;
-      candidates.push({ id: prefix + counts[prefix], kind, line: line.id, text, start: m.index });
+      // Flattened text can represent either a grouped amount or a quantity
+      // followed by an amount. Keep both exact spans for manual review.
+      const split = kind === "amount" ? /^[+−-]? *\d{1,3} +/.exec(text)?.[0].length : undefined;
+      if (split !== undefined && parseCents(text.slice(split)) !== null) {
+        add(line.id, text, m.index, kind, true);
+        add(line.id, text.slice(split), m.index + split, kind, true);
+      } else add(line.id, text, m.index, kind);
     }
   }
   return candidates;

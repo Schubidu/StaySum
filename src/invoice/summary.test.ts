@@ -39,3 +39,14 @@ describe("evidence-backed grouping", () => {
     expect(result.review).toHaveLength(1);
   });
 });
+
+it("rejects a caller's attempts to select a negated exemption or a net invoice total",()=>{
+  const doc=structuredClone(sample);
+  doc.lines[1]!.text="Zimmer 100,00 nicht steuerfrei";
+  doc.lines[5]!.text="Gesamt 115,00 netto";
+  const answer=structuredClone(sampleAnswer);
+  expect(()=>summarize(doc,answer)).toThrow(/Nettosumme/);
+  delete answer.grossTotal;
+  answer.items[0]!.tax={kind:"exempt",evidence:{line:"L1",text:"steuerfrei"}};
+  expect(()=>summarize(doc,answer)).toThrow(/Steuerbehandlung/);
+});

@@ -48,6 +48,50 @@ describe("explicit item table with running balance",()=>{
   });
   it("abstains for inconsistent printed columns instead of repairing values",()=>{
     const doc=document(lines.map((l,i)=>i===2?l.replace("74,90 74,90","74,91 74,91"):l));
-    expect(tableLayoutHints(doc,evidenceCatalog(doc)).has("L2")).toBe(false);
+    expect(tableLayoutHints(doc,evidenceCatalog(doc)).get("L2")?.role).toBe("review");
   });
+});
+
+describe("current table boundaries",()=>{
+  it.each(["Net | VAT | Gross","Gross","Date Qty Item Tax Net Vat Total Balance","Tax Net Vat Total"])(
+    "ends %s when a new unsupported table starts",(header)=>{
+      const doc=document(["EUR",header,"Price | Discount | Net","Room 100.00 -20.00 80.00","Invoice gross 80.00"]);
+      const plan=analyzeDocument(doc);
+      expect(plan.rows[0]).toMatchObject({role:"review",gross:"",net:"",vat:""});
+      expect(summarize(doc,extractionFromPlan(doc,plan)).printedTotal).toBe(8000n);
+    });
+  it("does not promote a single amount from a new price table through reconciliation",()=>{
+    const doc=document(["EUR","Gross","Price | Discount | Net","Room 80.00","Invoice gross 80.00"]);
+    const plan=analyzeDocument(doc);
+    expect(plan.rows[0]).toMatchObject({role:"review",gross:""});
+    expect(summarize(doc,extractionFromPlan(doc,plan)).reconciliation).toBe("unknown");
+  });
+  it("clears the dated and summary contracts at a new section",()=>{
+    const doc=document(["EUR","Date Qty Item Tax Net Vat Total Balance","Extras",
+      "15.03.2025 1 Room 7% 70,00 4,90 74,90 74,90","Tax Net Vat Total","Adjustments","VAT 7% 70,00 4,90 74,90","Total 70,00 4,90 74,90"]);
+    expect(analyzeDocument(doc).rows.map(row=>row.role)).toEqual(["review","review","review"]);
+  });
+  it("excludes settlements and negated VAT exemptions inside explicit layout paths",()=>{
+    const doc=document(["EUR","Gross | VAT rate","Payment: Room 10.00","Zahlung: Zimmer 10,00",
+      "Room 20.00 nicht steuerfrei","Invoice total 20.00 net"]);
+    const plan=analyzeDocument(doc);
+    expect(plan.rows.map(row=>row.role)).toEqual(["ignore","ignore","charge","review"]);
+    expect(plan.rows[2]!.tax).toBe("");
+    expect(summarize(doc,extractionFromPlan(doc,plan)).printedTotal).toBeNull();
+  });
+  it("does not reuse basis or rate columns across pages",()=>{
+    const doc=document(["EUR","Gross | VAT rate","Room 50.00 7%","Room 20.00 19%"]);
+    doc.lines[3]!.page=2;doc.pageCount=2;
+    const plan=analyzeDocument(doc);
+    expect(plan.rows[0]).toMatchObject({role:"charge",tax:expect.any(String)});
+    expect(plan.rows[0]!.tax).not.toBe("");
+    expect(plan.rows[1]).toMatchObject({role:"review",tax:""});
+  });
+});
+
+it("does not mistake an invoice identifier for a conflicting gross total",()=>{
+  const doc=document(["EUR","Rechnung Nr. 100.00","Room gross 80.00","Invoice gross 80.00"]);
+  const plan=analyzeDocument(doc);
+  expect(plan.rows.filter(row=>row.role==="total")).toHaveLength(1);
+  expect(summarize(doc,extractionFromPlan(doc,plan)).printedTotal).toBe(8000n);
 });

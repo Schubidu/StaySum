@@ -1,9 +1,9 @@
-import { useEffect,useId,useRef,useState } from "react";
+import { useEffect,useId,useMemo,useRef,useState } from "react";
 import type { Category,DocumentSource } from "./model";
 import { categories } from "./model";
 import type { ReviewPlan,ReviewRow,Role } from "./poc";
 import type { LoadedInvoice } from "./pdf";
-import { candidate,cents,labels,money,reviewReason,taxKey,taxLabel,taxOptions } from "./review-view";
+import { candidate,displayAmount,labels,reviewReason,sourceLine,taxKey,taxLabel,taxOptions } from "./review-view";
 import PdfPreview from "./PdfPreview";
 
 const roles:Record<Role,string>={charge:"Rechnungsposition",total:"Rechnungssumme",ignore:"Nicht als Leistung zählen",review:"Ungeklärt"};
@@ -11,7 +11,7 @@ export default function PositionEditor({doc,plan,row,pdf,onSave,onClose}:{doc:Do
   const [draft,setDraft]=useState({...row});
   const [advanced,setAdvanced]=useState(false);
   const [source,setSource]=useState(row.source);
-  const [page,setPage]=useState(doc.lines.find(l=>l.id===row.source)?.page??1);
+  const [page,setPage]=useState(sourceLine(doc,row.source)?.page??1);
   const dialog=useRef<HTMLDialogElement>(null);
   const heading=useId();
   useEffect(()=>{
@@ -19,12 +19,17 @@ export default function PositionEditor({doc,plan,row,pdf,onSave,onClose}:{doc:Do
     element?.showModal();
     return ()=>{if(element?.open)element.close();};
   },[]);
-  const line=doc.lines.find(l=>l.id===row.source)!;
-  const description=doc.lines.find(l=>l.id===row.description)!;
+  const line=sourceLine(doc,row.source)!;
+  const description=sourceLine(doc,row.description)!;
   const selectedTax=candidate(plan,draft.tax);
-  const issue=reviewReason(plan,draft);
+  const issue=draft.role==="review"?draft.note??reviewReason(plan,draft):reviewReason(plan,draft);
+  const taxes=useMemo(()=>taxOptions(plan,row).map(c=>{
+    const evidence=sourceLine(doc,c.line);
+    const context=c.line===row.source?"diese Zeile":"S. "+(evidence?.page??"?")+" · "+(evidence?.text??c.text);
+    return {id:c.id,label:taxLabel(taxKey(c))+" · "+context};
+  }),[doc,plan,row]);
   function showSource(id:string){
-    const l=doc.lines.find(l=>l.id===id);
+    const l=sourceLine(doc,id);
     if(l){setSource(id);setPage(l.page);}
   }
   function changeRole(role:Role){
@@ -35,7 +40,7 @@ export default function PositionEditor({doc,plan,row,pdf,onSave,onClose}:{doc:Do
     // does not infer a gross/net basis or tax rate.
     setDraft(d=>({...d,category,role:"charge"}));
   }
-  const amountField=(field:"gross"|"net"|"vat",label:string)=><label>{label}<select value={draft[field]} onChange={e=>setDraft(d=>({...d,[field]:e.target.value}))}><option value="">Nicht zugeordnet</option>{draft.amountIds.map((id,i)=><option key={id} value={id}>{money(cents(plan,id))}{draft.amountIds.length>1?" · Betrag "+(i+1):""}</option>)}</select></label>;
+  const amountField=(field:"gross"|"net"|"vat",label:string)=><label>{label}<select value={draft[field]} onChange={e=>setDraft(d=>({...d,[field]:e.target.value}))}><option value="">Nicht zugeordnet</option>{draft.amountIds.map((id,i)=><option key={id} value={id}>{displayAmount(plan,id)}{draft.amountIds.length>1?" · Betrag "+(i+1):""}</option>)}</select></label>;
   return <dialog ref={dialog} className="position-dialog" aria-labelledby={heading} onCancel={e=>{e.preventDefault();onClose();}}>
     <div className="dialog-heading"><h2 id={heading}>Position korrigieren</h2><button className="quiet" onClick={onClose} aria-label="Korrektur abbrechen">Schließen</button></div>
     <div className="editor-body">
@@ -44,9 +49,9 @@ export default function PositionEditor({doc,plan,row,pdf,onSave,onClose}:{doc:Do
         {row.role!=="charge"&&<label>Was ist diese Zeile?<select value={draft.role} onChange={e=>changeRole(e.target.value as Role)}>{Object.entries(roles).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}
         {(draft.role==="charge"||draft.role==="review")&&<>
           <label>Leistung<select value={draft.category} onChange={e=>changeCategory(e.target.value as Category)}>{categories.map(c=><option key={c} value={c}>{labels[c]}</option>)}</select></label>
-          <label>Steuersatz / Steuerbehandlung<select value={draft.tax} onChange={e=>{const id=e.target.value;setDraft(d=>({...d,tax:id}));const c=candidate(plan,id);if(c)showSource(c.line);else showSource(row.source);}}><option value="">Ungeklärt</option>{taxOptions(plan,row).map(c=><option key={c.id} value={c.id}>{taxLabel(taxKey(c))} · {c.line===row.source?"diese Zeile":("S. "+(doc.lines.find(l=>l.id===c.line)?.page??"?")+" · "+(doc.lines.find(l=>l.id===c.line)?.text??c.text))}</option>)}</select></label>
-          {selectedTax&&<div className="tax-source"><small>Steuerfundstelle: {doc.lines.find(l=>l.id===selectedTax.line)?.text}</small>{pdf&&<button className="quiet" onClick={()=>showSource(selectedTax.line)}>Anzeigen</button>}</div>}
-          {draft.gross?<div className="amount-readout"><span>Brutto</span><strong>{money(cents(plan,draft.gross))}</strong></div>:amountField("gross","Bruttobetrag")}
+          <label>Steuersatz / Steuerbehandlung<select value={draft.tax} onChange={e=>{const id=e.target.value;setDraft(d=>({...d,tax:id}));const c=candidate(plan,id);if(c)showSource(c.line);else showSource(row.source);}}><option value="">Ungeklärt</option>{taxes.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
+          {selectedTax&&<div className="tax-source"><small>Steuerfundstelle: {sourceLine(doc,selectedTax.line)?.text}</small>{pdf&&<button className="quiet" onClick={()=>showSource(selectedTax.line)}>Anzeigen</button>}</div>}
+          {draft.gross?<div className="amount-readout"><span>Brutto</span><strong>{displayAmount(plan,draft.gross)}</strong></div>:amountField("gross","Bruttobetrag")}
           {draft.amountIds.length===1&&!draft.gross&&draft.role==="charge"&&<small>Nur als Brutto auswählen, wenn die Rechnung dies belegt.</small>}
         </>}
         {draft.role==="total"&&amountField("gross","Rechnungssumme")}

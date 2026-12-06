@@ -19,9 +19,9 @@ const fontDir=join(dirname(require.resolve("pdfjs-dist/package.json")),"standard
 const ordered=<T,>(v:T[])=>v.map(x=>JSON.stringify(x)).sort();
 const number=(n:bigint|null)=>n===null?null:Number(n);
 describe("PDF corpus: real PDF.js text extraction, then local PoC",()=>{
-  it("measures 34 fixed synthetic cases and preserves the report",async()=>{
-    expect(pdfFixtures).toHaveLength(34);
-    expect(new Set(pdfFixtures.map(c=>c.id)).size).toBe(34);
+  it("measures 39 fixed synthetic cases and preserves the report",async()=>{
+    expect(pdfFixtures).toHaveLength(39);
+    expect(new Set(pdfFixtures.map(c=>c.id)).size).toBe(39);
     const snapshotPath=process.env.STAYSUM_TRAINING_SNAPSHOT;
     if(snapshotPath&&process.env.CI)throw Error("Private training snapshots are prohibited in CI");
     // CI only trains a fictional approved example. Actual snapshot use is local, explicit.
@@ -69,7 +69,7 @@ describe("PDF corpus: real PDF.js text extraction, then local PoC",()=>{
       await mkdir("benchmark-report",{recursive:true});
       await writeFile("benchmark-report/pdf-corpus.json",JSON.stringify(report,null,2));
     }
-    expect(results).toHaveLength(34);
+    expect(results).toHaveLength(39);
     expect(results.filter(x=>!x.pass).map(x=>x.id)).toEqual([]);
     expect(candidateFailures).toEqual([]);
     expect(training.regressions).toBe(0);
