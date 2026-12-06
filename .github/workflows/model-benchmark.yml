@@ -1,0 +1,113 @@
+name: Model benchmark
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/model-benchmark.yml'
+      - 'src/benchmark/**'
+      - 'src/invoice/model.ts'
+      - 'src/invoice/evidence-catalog.ts'
+      - 'src/invoice/row-selection.ts'
+      - 'src/invoice/structure-hints.ts'
+      - 'src/invoice/summary.ts'
+      - 'src/invoice/money.ts'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: model-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    # Never run expensive inference for untrusted fork PRs.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - candidate: qwen35-08b
+            model_repo: bartowski/Qwen_Qwen3.5-0.8B-GGUF
+            model_revision: f2856b7eecc603f6fe8c891fef6c537800f7e56f
+            model_file: Qwen_Qwen3.5-0.8B-Q4_K_M.gguf
+          - candidate: qwen35-2b
+            model_repo: bartowski/Qwen_Qwen3.5-2B-GGUF
+            model_revision: 7d26695454df6de5fbcce2e58681e62dae06ce43
+            model_file: Qwen_Qwen3.5-2B-Q4_K_M.gguf
+    env:
+      LLAMA_TAG: b12868
+      LLAMA_SHA256: 9b9c9b99fa5b68ee36da8eaac1e1d7ab1c5969e295fd579e3f7a0d8a1e1f9d59
+      MODEL_REPO: ${{ matrix.model_repo }}
+      MODEL_REVISION: ${{ matrix.model_revision }}
+      MODEL_FILE: ${{ matrix.model_file }}
+      STAYSUM_BENCHMARK_MODEL: local
+      CLOUDFLARE_DEPENDENCIES_INSTRUMENTATION: "false"
+      CLOUDFLARE_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.23"
+          cache: npm
+      - run: npm ci
+      - name: Fetch pinned runtime and model
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark-results "$RUNNER_TEMP/llama"
+          asset="llama-$LLAMA_TAG-bin-ubuntu-x64.tar.gz"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/llama.tar.gz" "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_TAG/$asset"
+          echo "$LLAMA_SHA256  $RUNNER_TEMP/llama.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/llama.tar.gz" -C "$RUNNER_TEMP/llama"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/model.gguf" "https://huggingface.co/$MODEL_REPO/resolve/$MODEL_REVISION/$MODEL_FILE"
+          {
+            echo "model_repo=$MODEL_REPO"
+            echo "model_revision=$MODEL_REVISION"
+            echo "model_file=$MODEL_FILE"
+            echo "runtime=$LLAMA_TAG"
+            echo "runtime_sha256=$LLAMA_SHA256"
+            sha256sum "$RUNNER_TEMP/model.gguf"
+            stat --printf='model_bytes=%s\n' "$RUNNER_TEMP/model.gguf"
+            lscpu
+            free -h
+          } > benchmark-results/provenance.txt
+      - name: Run local CPU inference
+        shell: bash
+        run: |
+          set -euo pipefail
+          server="$(find "$RUNNER_TEMP/llama" -type f -name llama-server -print -quit)"
+          test -n "$server"
+          export LD_LIBRARY_PATH="$(dirname "$server"):${LD_LIBRARY_PATH:-}"
+          "$server" -m "$RUNNER_TEMP/model.gguf" --host 127.0.0.1 --port 8080 --alias local -c 8192 -np 1 -t 2 -ngl 0 --jinja > benchmark-results/server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 120); do
+            kill -0 "$pid"
+            if curl --silent --fail http://127.0.0.1:8080/health > /dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail http://127.0.0.1:8080/health
+          npm run benchmark:model
+      - name: Publish comparison
+        if: always()
+        shell: bash
+        run: |
+          if [ -f benchmark-results/report.json ]; then
+            node --input-type=module -e 'import fs from "node:fs";const r=JSON.parse(fs.readFileSync("benchmark-results/report.json"));console.log("### "+process.env.MODEL_FILE+"\n\n"+r.passed+"/"+r.total+" passed\n\n| Case | Pass | JSON valid | ms |\n|---|---|---|---|");for(const x of r.results)console.log("| "+x.id+" | "+x.passed+" | "+x.valid+" | "+x.elapsedMs+" |");' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No inference report generated; inspect job logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: benchmark-${{ matrix.candidate }}
+          path: benchmark-results/
+          retention-days: 14
+          if-no-files-found: warn
