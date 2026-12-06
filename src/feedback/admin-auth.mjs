@@ -41,7 +41,14 @@ export function createAuth(fetcher=(input,init)=>fetch(input,init)){
   const fetchProvider=async(input,init={})=>{
     const url=new URL(input);
     if(url.origin!==issuer||!providerPaths.has(url.pathname)||url.search||url.hash||url.username||url.password)throw Error("Unexpected provider endpoint");
-    const response=await fetcher(url.href,{...init,redirect:"error",signal:init.signal??AbortSignal.timeout(10000)});
+    // Workers compatibility date 2026-11-15 predates fetch redirect:error.
+    // Manual mode plus explicit rejection preserves the no-redirect boundary
+    // for discovery, token exchange and JWKS, including credential-bearing POSTs.
+    const response=await fetcher(url.href,{...init,redirect:"manual",signal:init.signal??AbortSignal.timeout(10000)});
+    if(response.status>=300&&response.status<400){
+      await response.body?.cancel();
+      throw Error("Unexpected provider redirect");
+    }
     // Bound provider responses without changing the OAuth library's validation.
     const reader=response.body?.getReader();
     if(!reader)return response;
