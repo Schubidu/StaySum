@@ -25,3 +25,5 @@ This is the intended release design, not an implemented model loader or automate
 ## PR #3 acceptance
 
 The operator has configured the parent resource, user assignment, preview workload policy and repository opt-in. The first native preview uses an isolated synthetic EU D1. Provisioning is not considered successful until the trusted workflow publishes the exact head's client handoff, the native build reports the registered stable URL, and a real Passkey login is verified. Production remains locked.
+
+The trusted GitHub lifecycle requires a workflow-specific Actions event policy allowing `pull_request_target`. Do not grant the event to unrelated workflows. A startup failure with no jobs must be resolved at the repository policy layer before debugging Aletsaf.
