@@ -60,19 +60,26 @@ export function createAuth(fetcher=(input,init)=>fetch(input,init)){
   }
   return {
     async start(request,env,config){
+      let stage="start-discovery";
+      try{
       const db=env.TRAINING;
       // Reuse the browser binding during concurrent/restarted login attempts.
       // Each state remains independently one-time; one navigation cannot
       // invalidate another pending state from the same browser.
       const c=await configuration(config);
+      stage="start-crypto";
       const browser=getCookie(request,flowCookie)??random(),state=oidc.randomState(),verifier=oidc.randomPKCECodeVerifier(),nonce=oidc.randomNonce(),expires=now()+300;
       const browserHash=await hash(browser),stateHash=await hash(state);
       // Bound the auth table by expiry and a hard row cap. No invoice or token data.
+      stage="start-storage-cleanup";
       await db.batch([db.prepare("DELETE FROM admin_login WHERE expires <= ?").bind(now()),db.prepare("DELETE FROM admin_sessions WHERE expires <= ?").bind(now())]);
+      stage="start-storage-insert";
       const r=await db.prepare("INSERT INTO admin_login (state_hash,browser_hash,verifier,nonce,origin,client_id,expires) SELECT ?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM admin_login) < 1000").bind(stateHash,browserHash,verifier,nonce,config.origin,config.clientId,expires).run();
       if(!r.success||r.meta?.changes!==1)throw Error("Login capacity");
+      stage="start-authorization-url";
       const url=oidc.buildAuthorizationUrl(c,{redirect_uri:config.origin+callbackPath,scope:"openid training:read training:review",resource,state,nonce,code_challenge:await oidc.calculatePKCECodeChallenge(verifier),code_challenge_method:"S256"});
       return {location:url.href,cookies:[cookie(flowCookie,browser,300)]};
+      }catch{return {failure:stage};}
     },
     async callback(request,env,config){
       const url=new URL(request.url),state=url.searchParams.get("state"),code=url.searchParams.get("code"),browser=getCookie(request,flowCookie);

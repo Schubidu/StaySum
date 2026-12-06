@@ -16,6 +16,17 @@ function failedLogin(env,reason){
   const suffix=env.ADMIN_ENV==="preview"&&callbackFailures.has(reason)?" (STAYSUM: "+reason+")":"";
   return reply("Anmeldung fehlgeschlagen. Bitte rufe die Administration erneut auf."+suffix,403);
 }
+const startFailures=new Set(["start-discovery","start-crypto","start-storage-cleanup","start-storage-insert","start-authorization-url","session-read","start-unknown"]);
+function unavailable(env,reason){
+  const suffix=env.ADMIN_ENV==="preview"&&startFailures.has(reason)?" (STAYSUM: "+reason+")":"";
+  return reply("Administration derzeit nicht verfügbar."+suffix,503);
+}
+async function startLogin(auth,request,env,config){
+  try{
+    const result=await auth.start(request,env,config);
+    return result?.location?redirect(result):unavailable(env,startFailures.has(result?.failure)?result.failure:"start-unknown");
+  }catch{return unavailable(env,"start-unknown");}
+}
 function redirect(result){const response=reply(null,303,{Location:result.location});for(const value of result.cookies??[])response.headers.append("Set-Cookie",value);return response;}
 async function snapshot(db){
   const r=await db.prepare("SELECT example, status, received_day FROM training_quarantine ORDER BY example LIMIT 5001").all();
@@ -71,13 +82,15 @@ export function createAdminWorker(auth=createAuth()){
           return result?.location?redirect(result):failedLogin(env,result?.failure);
         }catch{return failedLogin(env,"session-storage");}
       }
-      const session=await auth.session(request,env,config);
+      let session;
+      try{session=await auth.session(request,env,config);}
+      catch{return unavailable(env,"session-read");}
       // GET starts the OAuth transaction, never a business mutation. The
       // callback requires the one-time browser-bound state, nonce and PKCE.
       if(request.method==="GET"&&url.pathname==="/login"&&!url.search){
-        return redirect(session?{location:"/"}:await auth.start(request,env,config));
+        return session?redirect({location:"/"}):startLogin(auth,request,env,config);
       }
-      if(!session)return request.method==="GET"&&url.pathname==="/"?redirect(await auth.start(request,env,config)):reply("Zugriff verweigert.",403);
+      if(!session)return request.method==="GET"&&url.pathname==="/"?startLogin(auth,request,env,config):reply("Zugriff verweigert.",403);
       if(request.method==="GET"&&url.pathname==="/"){
         const filter=url.searchParams.get("status")??"pending";
         if(!Object.hasOwn(labels,filter)||[...url.searchParams.keys()].some(k=>k!=="status"&&k!=="saved"))return reply("Ungültige Auswahl.",400);

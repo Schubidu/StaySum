@@ -69,6 +69,19 @@ async function setup(overrides={}){
   return {...h,auth,callback,tokenCalls:()=>tokenCalls,authorize,start};
 }
 describe("Aletsaf admin authorization",()=>{
+  it("reports a fixed login start stage when discovery fails",async()=>{
+    const h=harness();
+    const auth=createAuth(async()=>{throw Error("private provider details");});
+    expect(await auth.start(new Request(origin),h.env,h.config)).toEqual({failure:"start-discovery"});
+    expect(h.flows.size).toBe(0);
+  });
+  it("reports a fixed storage stage when login cleanup fails",async()=>{
+    const h=harness();
+    h.env.TRAINING.batch=async()=>{throw Error("private database details");};
+    const auth=createAuth(async()=>Response.json({issuer,authorization_endpoint:issuer+"/authorize",token_endpoint:issuer+"/token",jwks_uri:issuer+"/jwks",response_types_supported:["code"],id_token_signing_alg_values_supported:["RS256"],token_endpoint_auth_methods_supported:["none"],code_challenge_methods_supported:["S256"],authorization_response_iss_parameter_supported:true}));
+    expect(await auth.start(new Request(origin),h.env,h.config)).toEqual({failure:"start-storage-cleanup"});
+    expect(h.flows.size).toBe(0);
+  });
   it("checks config, rejects parent reuse and disabled or foreign origins",()=>{
     const h=harness();
     expect(h.config.clientId).toBe(clientId);

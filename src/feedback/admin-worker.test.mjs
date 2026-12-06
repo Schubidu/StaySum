@@ -16,6 +16,23 @@ function harness(rows){
   return {env,identity,admin,get,decide,reads:()=>reads,starts:()=>starts,logouts:()=>logouts};
 }
 describe("private learning administration",()=>{
+  it("shows only allowlisted start diagnostics in previews and stays generic in production",async()=>{
+    const h=harness([]);
+    const admin=createAdminWorker({session:async()=>null,start:async()=>({failure:"start-discovery"})});
+    const prod=await admin.fetch(new Request(origin),h.env);
+    expect(prod.status).toBe(503);
+    expect(await prod.text()).toBe("Administration derzeit nicht verfügbar.");
+    const previewOrigin="https://pr-3.staysum-admin.schult.dev";
+    const env={...h.env,ADMIN_ENV:"preview",ADMIN_ORIGIN:previewOrigin,ALETSAF_CLIENT_ID:"prv_"+"x".repeat(22)};
+    for(const path of ["/","/login"]){
+      const response=await admin.fetch(new Request(previewOrigin+path),env);
+      expect(response.status).toBe(503);
+      expect(await response.text()).toContain("STAYSUM: start-discovery");
+    }
+    const invalid=createAdminWorker({session:async()=>null,start:async()=>({failure:"private-error"})});
+    const response=await invalid.fetch(new Request(previewOrigin),env);
+    expect(await response.text()).toBe("Administration derzeit nicht verfügbar. (STAYSUM: start-unknown)");
+  });
   it("fails closed without an authenticated session or exact enabled runtime config",async()=>{
     const h=harness([]);
     h.identity.session=null;
