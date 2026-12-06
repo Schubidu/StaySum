@@ -24,11 +24,14 @@ function features(text:string):Features {
   return f;
 }
 
-export function trainCategoryClassifier(){
+export type TrainingPhrase={text:string;category:Known};
+export function trainCategoryClassifier(additional:readonly TrainingPhrase[]=[]){
   const classes=Object.keys(trainingExamples) as Known[];
   const rows=classes.flatMap(category=>trainingExamples[category].flatMap(text=>
     [text,text.replace(/[oO]/,"0"),text.replace(/[iI]/,"1")].map(t=>({category,f:features(t)}))
   ));
+  // Approved corrections are deliberately single-weighted; synthetic base examples retain augmentation.
+  for(const example of additional)rows.push({category:example.category,f:features(example.text)});
   const vocab=new Map<string,number>();
   for(const row of rows)for(const key of row.f.keys())if(!vocab.has(key))vocab.set(key,vocab.size);
   const weights=classes.map(()=>new Float64Array(vocab.size));
@@ -64,6 +67,7 @@ export function trainCategoryClassifier(){
     trainingExamples:rows.length,
     features:vocab.size,
     weightBytes:weights.reduce((n,w)=>n+w.byteLength,0),
+    snapshot:()=>({schema:1,algorithm:"ngram-softmax-v1",classes:[...classes],vocabulary:[...vocab.keys()],weights:weights.map(w=>Array.from(w)),threshold:{score:.4,margin:.12}}),
     classify(text:string):{category:Category;score:number;margin:number}{
       const p=probabilities(vector(features(text)));
       const ranked=classes.map((category,i)=>({category,score:p[i]!})).sort((a,b)=>b.score-a.score);

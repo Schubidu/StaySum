@@ -17,7 +17,9 @@
     "deploy": "cf deploy ./dist",
     "deploy:preview": "cf previews deploy ./dist",
     "deploy:check": "cf deploy ./dist --dry-run",
-    "benchmark:pdf": "vitest run src/benchmark/pdf-corpus.test.ts"
+    "benchmark:pdf": "vitest run src/benchmark/pdf-corpus.test.ts",
+    "training:review": "node scripts/review-training.mjs",
+    "training:evaluate": "vitest run src/benchmark/pdf-corpus.test.ts"
   },
   "dependencies": {
     "pdfjs-dist": "6.5.438",

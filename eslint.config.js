@@ -6,10 +6,11 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist/**", "coverage/**"] },
+  { ignores: ["dist/**", "coverage/**", ".training-private/**", "benchmark-report/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   { files: ["src/feedback/*.mjs"], languageOptions: { globals: { ...globals.browser } } },
+  { files: ["scripts/*.mjs"], languageOptions: { globals: { ...globals.node } } },
   {
     files: ["src/**/*.{ts,tsx}", "vite.config.ts"],
     languageOptions: { globals: { ...globals.browser } },

@@ -41,9 +41,8 @@ function suspicious(text:string):boolean {
   return text.split(/\s+/).some(t=>/^[0-9OIl]+[,.][0-9OIl]{2}$/.test(t)&&/[OIl]/.test(t)&&/\d/.test(t));
 }
 
-export function analyzeDocument(doc:DocumentSource,local:Record<string,Category>={}):ReviewPlan {
+export function analyzeDocument(doc:DocumentSource,local:Record<string,Category>={},classifier=trainCategoryClassifier()):ReviewPlan {
   const candidates=evidenceCatalog(doc);
-  const classifier=trainCategoryClassifier();
   const table=tableLayoutHints(doc,candidates);
   const notes:string[]=[];
   const rows:ReviewRow[]=[];

@@ -11,3 +11,6 @@ coverage/
 .DS_Store
 
 .cloudflare/
+
+.training-private/
+benchmark-report/

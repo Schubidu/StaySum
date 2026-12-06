@@ -57,3 +57,7 @@ The summary groups are directly expandable. Unresolved charges/rows appear first
 ## PDF evaluation corpus
 
 See [PDF evaluation corpus](docs/pdf-corpus.md). Run `npm run benchmark:pdf` for the fixed 34-case synthetic PDF corpus, including expected abstentions and unsupported layouts. The per-case gate checks every fixed synthetic case. No source invoice or generated benchmark output is training data. The corpus is never training data.
+
+## Learning candidate evaluation
+
+See [operator learning workflow](docs/training-review.md). Quarantine screening and explicit operator approval precede candidate training. CI trains only a synthetic smoke example and checks both baseline and candidate against all 34 PDFs plus fixed phrase checks. No actual contribution or candidate weights go into CI or this public repository. Private approved snapshots are evaluated locally; the browser still uses the baseline. No automatic release.
