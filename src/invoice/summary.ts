@@ -19,8 +19,8 @@ export function summarize(doc: DocumentSource, answer: unknown): Summary {
     const ref = object(value);
     if (typeof ref.line !== "string" || typeof ref.text !== "string" || !ref.text.trim()) throw new Error("Ungültige Fundstelle.");
     const source = lines.get(ref.line);
-    const start = source?.indexOf(ref.text) ?? -1;
-    if (source === undefined || start < 0 || source.indexOf(ref.text, start + 1) !== -1) throw new Error("Fundstelle fehlt oder ist mehrdeutig.");
+    const start = ref.start === undefined ? source?.indexOf(ref.text) ?? -1 : ref.start;
+    if (source === undefined || typeof start !== "number" || !Number.isSafeInteger(start) || start < 0 || source.slice(start, start + ref.text.length) !== ref.text || (ref.start === undefined && source.indexOf(ref.text, start + 1) !== -1)) throw new Error("Fundstelle fehlt oder ist mehrdeutig.");
     return { line: ref.line, text: ref.text, start };
   }
   function amount(value: unknown): bigint | null {
@@ -52,13 +52,16 @@ export function summarize(doc: DocumentSource, answer: unknown): Summary {
     const treatment = object(item.tax);
     let tax = "unknown";
     if (treatment.kind === "rate") {
-      const rate = resolve(treatment.evidence).text.trim();
+      const reference = resolve(treatment.evidence);
+      const source = lines.get(reference.line)!;
+      if (/[\d.,+-]/.test(source.charAt(reference.start - 1))) throw new Error("Unvollständige Steuersatzfundstelle.");
+      const rate = reference.text.trim();
       if (!/^\d{1,2}(?:[.,]\d{1,2})?\s*%$/.test(rate)) throw new Error("Steuersatz nicht ausdrücklich ausgewiesen.");
       const numeric = Number(rate.replace("%", "").replace(",", "."));
       tax = numeric + " %";
     } else if (treatment.kind === "exempt" || treatment.kind === "outside_scope") {
       const evidence = resolve(treatment.evidence).text;
-      const pattern = treatment.kind === "exempt" ? /steuerfrei|tax exempt|vat exempt/i : /nicht steuerbar|outside (the )?scope/i;
+      const pattern = treatment.kind === "exempt" ? /steuerfrei|tax exempt|vat exempt/i : /nicht steuerbar|not subject to vat|outside (the )?scope/i;
       if (!pattern.test(evidence)) throw new Error("Steuerbehandlung nicht ausdrücklich ausgewiesen.");
       tax = treatment.kind;
     } else if (treatment.kind !== "unknown") throw new Error("Ungültige Steuerbehandlung.");

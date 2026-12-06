@@ -1,7 +1,7 @@
 /** Exact integer-cent arithmetic; ambiguous currency numbers remain unknown. */
 export function parseCents(input: string): bigint | null {
   let value = input.trim().replace(/^(?:EUR|€)\s*/i, "").replace(/\s*(?:EUR|€)$/i, "");
-  value = value.replace(/\u00a0/g, " ").trim();
+  value = value.replace(/\u00a0/g, " ").replace(/^−/, "-").trim();
   const negative = value.startsWith("-");
   if (negative || value.startsWith("+")) value = value.slice(1).trim();
   const comma = value.lastIndexOf(",");
