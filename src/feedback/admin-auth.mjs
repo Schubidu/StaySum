@@ -86,7 +86,7 @@ export function createAuth(fetcher=fetch){
       const token=getCookie(request,sessionCookie),flow=getCookie(request,flowCookie);
       if(token)await env.TRAINING.prepare("DELETE FROM admin_sessions WHERE session_hash = ?").bind(await hash(token)).run();
       if(flow)await env.TRAINING.prepare("DELETE FROM admin_login WHERE browser_hash = ?").bind(await hash(flow)).run();
-      return {location:"/login",cookies:[cookie(sessionCookie,"",0),cookie(flowCookie,"",0)]};
+      return {location:"/signed-out",cookies:[cookie(sessionCookie,"",0),cookie(flowCookie,"",0)]};
     }
   };
 }

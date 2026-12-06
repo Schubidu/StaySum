@@ -49,26 +49,33 @@ export function createAdminWorker(auth=createAuth()){
       const url=new URL(request.url),config=authConfig(env);
       if(!config||url.origin!==config.origin)return reply("Zugriff verweigert.",403);
       const origin=config.origin;
-      if(request.method==="GET"&&url.pathname==="/login"&&!url.search){
-        return reply('<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>StaySum Administration</title><style>'+style+'</style></head><body><main><h1>StaySum Administration</h1><p>Mit Aletsaf anmelden, um Lernbeispiele zu prüfen.</p><form method="post" action="/login"><button class="approve">Mit Passkey anmelden</button></form></main></body></html>',200,{"Content-Type":"text/html; charset=utf-8"});
-      }
-      if(request.method==="POST"&&(url.pathname==="/login"||url.pathname==="/logout")&&!url.search){
+      // Logout is explicit and same-origin; render a signed-out landing page
+      // rather than immediately restarting SSO. Normal entry starts OIDC.
+      if(request.method==="POST"&&url.pathname==="/logout"&&!url.search){
         if(request.headers.get("Origin")!==origin)return reply("Zugriff verweigert.",403);
-        return redirect(url.pathname==="/login"?await auth.start(request,env,config):await auth.logout(request,env,config));
+        return redirect(await auth.logout(request,env,config));
+      }
+      if(request.method==="GET"&&url.pathname==="/signed-out"&&!url.search){
+        return reply('<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>StaySum Administration</title><style>'+style+'</style></head><body><main><h1>Abgemeldet</h1><a class="action" href="/">Erneut anmelden</a></main></body></html>',200,{"Content-Type":"text/html; charset=utf-8"});
       }
       if(request.method==="GET"&&url.pathname===callbackPath){
         try{
           const result=await auth.callback(request,env,config);
-          return result?redirect(result):reply("Anmeldung fehlgeschlagen. Bitte erneut anmelden.",403);
-        }catch{return reply("Anmeldung fehlgeschlagen. Bitte erneut anmelden.",403);}
+          return result?redirect(result):reply("Anmeldung fehlgeschlagen. Bitte rufe die Administration erneut auf.",403);
+        }catch{return reply("Anmeldung fehlgeschlagen. Bitte rufe die Administration erneut auf.",403);}
       }
       const session=await auth.session(request,env,config);
-      if(!session)return request.method==="GET"&&url.pathname==="/"?redirect({location:"/login"}):reply("Zugriff verweigert.",403);
+      // GET starts the OAuth transaction, never a business mutation. The
+      // callback requires the one-time browser-bound state, nonce and PKCE.
+      if(request.method==="GET"&&url.pathname==="/login"&&!url.search){
+        return redirect(session?{location:"/"}:await auth.start(request,env,config));
+      }
+      if(!session)return request.method==="GET"&&url.pathname==="/"?redirect(await auth.start(request,env,config)):reply("Zugriff verweigert.",403);
       if(request.method==="GET"&&url.pathname==="/"){
         const filter=url.searchParams.get("status")??"pending";
         if(!Object.hasOwn(labels,filter)||[...url.searchParams.keys()].some(k=>k!=="status"&&k!=="saved"))return reply("Ungültige Auswahl.",400);
         const {entries}=await snapshot(env.TRAINING);
-        return reply(page(entries,filter,url.searchParams.get("saved")==="1"?"Entscheidung gespeichert.":"",session.canReview),200,{"Content-Type":"text/html; charset=utf-8"});
+        return reply(page(entries,filter,url.searchParams.get("saved")==="1"?"Entscheidung gespeichert.":"",session.canReview),200,{"Content-Type":"text/html; charset=utf-8","Referrer-Policy":"same-origin"});
       }
       if(request.method==="GET"&&url.pathname==="/export"&&!url.search){
         const {rows}=await snapshot(env.TRAINING);
