@@ -10,7 +10,7 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   { files: ["src/feedback/*.mjs"], languageOptions: { globals: { ...globals.browser } } },
-  { files: ["scripts/*.mjs"], languageOptions: { globals: { ...globals.node } } },
+  { files: ["scripts/*.mjs"], ignores: ["scripts/aletsaf-preview*.mjs"], languageOptions: { globals: { ...globals.node } } },
   {
     files: ["src/**/*.{ts,tsx}", "vite.config.ts"],
     languageOptions: { globals: { ...globals.browser } },
