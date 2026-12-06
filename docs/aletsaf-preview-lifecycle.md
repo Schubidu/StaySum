@@ -6,7 +6,7 @@ GitHub hosted ubuntu-latest does the identity lifecycle only. Cloudflare Workers
 
 Parent: u7xQwxtLY7P9uPmnn4ZklSZS, issuer https://auth.schult.dev, production callback https://staysum-admin.schult.dev/api/auth/aletsaf/callback.
 
-OIDC workload issuer: https://token.actions.githubusercontent.com
+OIDC workload issuer: https://token.actions.githubusercontent.com (exactly, without a trailing slash; discovery issuer equality is strict)
 
 Required claims (one per line):
 
@@ -37,7 +37,7 @@ The resolver uses WORKERS_CI_COMMIT_SHA and WORKERS_CI_BRANCH, requires one curr
 
 The intended native deployment command is cf previews deploy --preview-name pr-N. The actual deployment output must confirm that the stable preview URL equals the registered origin before enabling login. Only synthetic isolated D1 and session bindings may be used in a preview. The public StaySum site's deployment is unchanged.
 
-This first lifecycle implementation intentionally supports a public client with mandatory PKCE (none). If Aletsaf returns a confidential child, the workflow attempts to disable it and fails without exposing the secret. Confidential child delivery needs a separate protected server-side secret mechanism. Do not change an existing confidential parent to public merely to work around this limitation.
+This first lifecycle implementation intentionally supports a public client with mandatory PKCE (none). If Aletsaf returns a confidential child, the workflow attempts to disable it and fails without exposing the secret. Any failed PUT attempt or follow-up validation/handoff failure now attempts revocation, including an uncertain response after a possible remote commit. The runner reports whether cleanup was confirmed; unconfirmed cleanup requires operator investigation before enabling another preview. Confidential child delivery needs a separate protected server-side secret mechanism. Do not change an existing confidential parent to public merely to work around this limitation.
 
 ## Bootstrap
 
