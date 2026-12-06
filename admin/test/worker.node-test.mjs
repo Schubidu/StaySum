@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { callbackPath, issuer, resource } from "../../src/feedback/admin-auth.mjs";
+import { adminConfig } from "../cloudflare.config.ts";
 import { canonicalExample } from "../../src/feedback/contract.mjs";
 
 const output = fileURLToPath(new URL("../.cloudflare/output/v1/workers/default/", import.meta.url));
@@ -19,8 +20,21 @@ const modules = [mainModule, ...chunks].map(path => ({
   type: "ESModule", path: join(modulesRoot, path),
 }));
 
-const origin = "https://pr-3.staysum-admin.schult.dev";
-const clientId = "prv_" + "x".repeat(22);
+const production = process.env.STAYSUM_TEST_ADMIN_MODE === "production";
+const sha = "a".repeat(40);
+const workerBindings = production ? textBindings(adminConfig(false, {
+  STAYSUM_ADMIN_MODE: "production",
+  WORKERS_CI_BRANCH: "main",
+  WORKERS_CI_COMMIT_SHA: sha,
+  STAYSUM_ADMIN_PRODUCTION_APPROVED_SHA: sha,
+}, "00000000-0000-4000-8000-000000000001").worker) : {
+  ADMIN_ENABLED: "true",
+  ADMIN_ENV: "preview",
+  ADMIN_ORIGIN: "https://pr-3.staysum-admin.schult.dev",
+  ALETSAF_CLIENT_ID: "prv_" + "x".repeat(22),
+};
+const origin = workerBindings.ADMIN_ORIGIN;
+const clientId = workerBindings.ALETSAF_CLIENT_ID;
 const readOnlySession = "a".repeat(43);
 const good = canonicalExample({ tokens: ["parking", "garage"], category: "parking" });
 const blocked = canonicalExample({ tokens: ["discount"], category: "breakfast" });
@@ -69,25 +83,25 @@ async function provider(request) {
   });
 }
 
-function startWorker(bindings) {
+function textBindings(config) {
+  return Object.fromEntries(Object.entries(config.env)
+    .filter(([, binding]) => binding.type === "text").map(([name, binding]) => [name, binding.value]));
+}
+
+function startWorker(bindings, includeTraining = true) {
   return new Miniflare(convertV4MiniflareOptions({
     modulesRoot,
     modules,
     compatibilityDate: build.compatibilityDate,
     compatibilityFlags: build.compatibilityFlags,
-    d1Databases: { TRAINING: "local-synthetic-only" },
+    d1Databases: includeTraining ? { TRAINING: "local-synthetic-only" } : {},
     bindings,
     outboundService: provider,
   }));
 }
 
 before(async () => {
-  worker = startWorker({
-    ADMIN_ENABLED: "true",
-    ADMIN_ENV: "preview",
-    ADMIN_ORIGIN: origin,
-    ALETSAF_CLIENT_ID: clientId,
-  });
+  worker = startWorker(workerBindings);
   db = await worker.getD1Database("TRAINING");
   for (const migration of ["0001_quarantine.sql", "0002_admin_auth.sql"]) {
     const sql = await readFile(new URL("../../feedback-worker/migrations/" + migration, import.meta.url), "utf8");
@@ -122,8 +136,7 @@ function assertPrivate(response) {
 }
 
 test("the built worker stays locked and protects static asset paths", async () => {
-  const bindings = Object.fromEntries(Object.entries(build.env)
-    .filter(([, binding]) => binding.type === "text").map(([name, binding]) => [name, binding.value]));
+  const bindings = textBindings(build);
   assert.equal(build.assets.runWorkerFirst, true);
   const assets = join(output, "assets");
   for (const path of await readdir(assets, { recursive: true })) {
@@ -134,7 +147,8 @@ test("the built worker stays locked and protects static asset paths", async () =
   }
   assert.equal(bindings.ADMIN_ENABLED, "false");
   assert.equal(bindings.ADMIN_ENV, "production");
-  const locked = startWorker(bindings);
+  assert.equal(build.env.TRAINING, undefined);
+  const locked = startWorker(bindings, false);
   try {
     assert.equal((await locked.dispatchFetch(bindings.ADMIN_ORIGIN + "/signed-out")).status, 403);
   } finally {
@@ -156,18 +170,20 @@ test("rejects framework endpoints, HEAD, alternate paths and unsigned requests",
   assert.equal(tokenCalls, 0);
 });
 
-test("login failures send only fixed preview diagnostics", async () => {
+test("login failures disclose only the diagnostics permitted in this mode", async () => {
   discoveryAvailable = false;
   try {
     for (const path of ["/", "/login"]) {
       const response = await fetchAdmin(path);
       assert.equal(response.status, 503);
-      assert.equal(await response.text(), "Administration derzeit nicht verfügbar. (STAYSUM: start-discovery)");
+      assert.equal(await response.text(), "Administration derzeit nicht verfügbar." + (production ? "" : " (STAYSUM: start-discovery)"));
       assertPrivate(response);
     }
     const error = await fetchAdmin(callbackPath + "?code=private-test-code&state=private-test-state");
     assert.equal(error.status, 403);
-    assert.match(await error.text(), /^Anmeldung fehlgeschlagen\..*\(STAYSUM: browser-binding\)$/);
+    const message = await error.text();
+    if (production) assert.equal(message, "Anmeldung fehlgeschlagen. Bitte rufe die Administration erneut auf.");
+    else assert.match(message, /^Anmeldung fehlgeschlagen\..*\(STAYSUM: browser-binding\)$/);
   } finally {
     discoveryAvailable = true;
   }
@@ -201,6 +217,7 @@ test("routed PKCE callback creates a one-time D1 session for review and logout",
   assert.match(flow, /^__Host-staysum-login=.*; Path=\/; Secure; HttpOnly; SameSite=Lax/);
   authorize = new URL(login.headers.get("Location"));
   assert.equal(authorize.origin, issuer);
+  assert.equal(authorize.searchParams.get("client_id"), clientId);
   assert.equal(authorize.searchParams.get("redirect_uri"), origin + callbackPath);
   assert.equal(authorize.searchParams.get("code_challenge_method"), "S256");
 
