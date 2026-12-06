@@ -60,7 +60,7 @@ async function setup(overrides={}){
   expect(authorize.searchParams.get("resource")).toBe(resource);
   expect(start.cookies[0]).toContain("Secure; HttpOnly; SameSite=Lax");
   const callback=(state=authorize.searchParams.get("state"),cookie=cookieHeader(start.cookies[0]))=>auth.callback(new Request(origin+callbackPath+"?code=test-code&state="+state,{headers:{Cookie:cookie}}),h.env,h.config);
-  return {...h,auth,callback,tokenCalls:()=>tokenCalls(),authorize};
+  return {...h,auth,callback,tokenCalls:()=>tokenCalls,authorize};
 }
 describe("Aletsaf admin authorization",()=>{
   it("checks config, rejects parent reuse and disabled or foreign origins",()=>{
