@@ -49,7 +49,8 @@ describe("PDF corpus: real PDF.js text extraction, then local PoC",()=>{
       await writeFile("benchmark-report/pdf-corpus.json",JSON.stringify(report,null,2));
     }
     expect(results).toHaveLength(30);
-    // Initial baseline only. Existing targeted regression tests remain gating.
-    // Once baseline is reviewed, require no regression in each fixed case.
+    // Freeze known failures from the initial measured baseline, not just a score.
+    const knownFailures=new Set(["11-reordered-columns","12-unit-price-quantity","26-separate-tax-summary"]);
+    expect(results.filter(x=>!x.pass&&!knownFailures.has(x.id)).map(x=>x.id)).toEqual([]);
   },120_000);
 });

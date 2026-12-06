@@ -33,7 +33,7 @@ export function groupTextFragments(fragments: TextFragment[], page: number): Sou
 }
 
 
-export async function readPdfText(pdf:PDFDocumentProxy,transformMatrix:(a:number[],b:number[])=>readonly [number,number,number,number,number,number],checkAbort:()=>void=()=>{}):Promise<DocumentSource>{
+export async function readPdfText(pdf:PDFDocumentProxy,transformMatrix:(a:number[],b:number[])=>number[],checkAbort:()=>void=()=>{}):Promise<DocumentSource>{
   const lines: SourceLine[] = [];
   for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
     checkAbort();
@@ -46,11 +46,13 @@ export async function readPdfText(pdf:PDFDocumentProxy,transformMatrix:(a:number
     for (const item of content.items) {
       if (!("str" in item) || !item.str.trim()) continue;
       const transform = transformMatrix(viewport.transform, item.transform);
-      const height = Math.max(1, Math.hypot(transform[2], transform[3]));
+      const [, , c, d, x, y] = transform;
+      if(c===undefined||d===undefined||x===undefined||y===undefined||![c,d,x,y].every(Number.isFinite))throw Error("Invalid PDF text transform");
+      const height = Math.max(1, Math.hypot(c, d));
       fragments.push({
         text: item.str,
-        x: clamp(transform[4] / viewport.width),
-        y: clamp((transform[5] - height) / viewport.height),
+        x: clamp(x / viewport.width),
+        y: clamp((y - height) / viewport.height),
         width: clamp(Math.abs(item.width) / viewport.width),
         height: clamp(height / viewport.height),
       });

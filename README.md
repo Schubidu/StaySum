@@ -56,4 +56,4 @@ The summary groups are directly expandable. Unresolved charges/rows appear first
 
 ## PDF evaluation corpus
 
-See [PDF evaluation corpus](docs/pdf-corpus.md). Run `npm run benchmark:pdf` for the fixed 30-case synthetic PDF baseline, including expected abstentions and unsupported layouts. The initial report is informational; existing targeted tests remain gating. The corpus is never training data.
+See [PDF evaluation corpus](docs/pdf-corpus.md). Run `npm run benchmark:pdf` for the fixed 30-case synthetic PDF baseline, including expected abstentions and unsupported layouts. The per-case baseline gate prevents regressions in the 27 passing cases; three known failures are explicitly tracked. The corpus is never training data.
