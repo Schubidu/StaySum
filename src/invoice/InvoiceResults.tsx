@@ -45,7 +45,7 @@ export default function InvoiceResults({doc,plan,result,pdf,onUpdate}:{doc:Docum
       {diff!==null&&diff!==0n&&<div className="total-line difference"><span>Differenz (Rechnung − erkannt)</span><strong>{money(diff)}</strong></div>}
       <p className={result?.reconciliation==="match"?"status-ok":"status-review"}>{result?.reconciliation==="match"?"Rechnerisch stimmig · Zuordnungen prüfen":result?.reconciliation==="mismatch"?"Summen stimmen noch nicht überein":"Rechnungssumme noch nicht abgleichbar"}</p>
     </div>
-    {issues.length>0&&<section className="issue-section"><h3>Zu prüfen <span className="count">{issues.length}</span></h3><div className="position-list">{issues.map(rowButton)}</div></section>}
+    {issues.length>0&&<section className="issue-section" aria-label="Zu prüfen"><h3>Zu prüfen <span className="count">{issues.length}</span></h3><div className="position-list">{issues.map(rowButton)}</div></section>}
     <h3>Leistungen</h3>
     {groups.length===0&&<p className="muted">Noch keine auswertbaren Gruppen. Prüfe die erkannten Positionen.</p>}
     <div className="group-list">

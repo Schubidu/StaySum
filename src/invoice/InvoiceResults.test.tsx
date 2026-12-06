@@ -25,7 +25,7 @@ describe("group-first invoice correction",()=>{
     expect(seven).toHaveAttribute("aria-expanded","false");
     fireEvent.click(nineteen);
     expect(seven).toHaveAttribute("aria-expanded","false");
-    const drinks=screen.getByRole("button",{name:/Frühstück Getränke/});
+    const drinks=within(nineteen.parentElement!).getByRole("button",{name:/Frühstück Getränke/});
     fireEvent.click(drinks);
     const dialog=screen.getByRole("dialog");
     expect(within(dialog).getByText("Frühstück Getränke 6,00 B")).toBeVisible();
@@ -41,7 +41,7 @@ describe("group-first invoice correction",()=>{
   it("preserves cancellation and displays unknown, zero, exempt and outside-scope as distinct source-backed choices",()=>{
     const doc=corpus[4]!.document,plan=analyzeDocument(doc);
     render(<Harness doc={doc} initial={plan}/>);
-    fireEvent.click(screen.getByRole("button",{name:/Garage Steuerzuordnung fehlt/}));
+    fireEvent.click(within(screen.getByRole("region",{name:"Zu prüfen"})).getByRole("button",{name:/Garage Steuerzuordnung fehlt/}));
     const dialog=screen.getByRole("dialog");
     const tax=within(dialog).getByLabelText("Steuersatz / Steuerbehandlung");
     expect(within(tax).getByRole("option",{name:"Ungeklärt"})).toBeInTheDocument();
@@ -52,18 +52,18 @@ describe("group-first invoice correction",()=>{
     const zero=plan.candidates.find(c=>c.kind==="rate"&&c.text==="0%")!;
     fireEvent.change(tax,{target:{value:zero.id}});
     fireEvent.click(within(dialog).getByRole("button",{name:"Abbrechen"}));
-    expect(screen.getByRole("button",{name:/Garage Steuerzuordnung fehlt/})).toBeVisible();
+    expect(within(screen.getByRole("region",{name:"Zu prüfen"})).getByRole("button",{name:/Garage Steuerzuordnung fehlt/})).toBeVisible();
   });
   it("does not automatically assign a monetary basis when correcting an unresolved category",()=>{
     const doc=corpus[0]!.document,plan=analyzeDocument(doc);
     const row=plan.rows.find(r=>r.source==="P1L4")!;
     row.role="review";row.category="unknown";row.gross="";
     render(<Harness doc={doc} initial={plan}/>);
-    fireEvent.click(screen.getByRole("button",{name:/Frühstück Getränke Leistung oder Betrag zuordnen/}));
+    fireEvent.click(within(screen.getByRole("region",{name:"Zu prüfen"})).getByRole("button",{name:/Frühstück Getränke.*Leistung oder Betrag zuordnen/}));
     const dialog=screen.getByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Leistung"),{target:{value:"breakfast"}});
     expect(within(dialog).getByLabelText("Bruttobetrag")).toHaveValue("");
     fireEvent.click(within(dialog).getByRole("button",{name:"Übernehmen"}));
-    expect(screen.getByRole("button",{name:/Frühstück Getränke Bruttobetrag fehlt/})).toBeVisible();
+    expect(within(screen.getByRole("region",{name:"Zu prüfen"})).getByRole("button",{name:/Frühstück Getränke.*Bruttobetrag fehlt/})).toBeVisible();
   });
 });
