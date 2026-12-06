@@ -21,3 +21,7 @@ Only an explicit confirmation of the reduced phrase can approve an unblocked pen
 The public site should consume a released model artifact, never the quarantine or individual corrections. Initially couple model and application release: a reviewed private candidate is evaluated, then a separate explicit release packages approved weights and vocabulary as a same-origin content-hashed static asset under /models/. Manifest identifies schema, algorithm, version, digest and byte size. Cache immutable assets; revalidate manifest; rollback together. Browser validates format, supported algorithm, size and digest before activation, and falls back to baseline. Review privacy of the final model artifact itself. Record active model version in future feedback schema rather than mislabeling a new model as ngram-v6. No invoice or inference goes to the server.
 
 This is the intended release design, not an implemented model loader or automated promotion workflow. Browser still uses the baseline. Independent evaluation and promotion require explicit steps.
+
+## PR #3 acceptance
+
+The operator has configured the parent resource, user assignment, preview workload policy and repository opt-in. The first native preview uses an isolated synthetic EU D1. Provisioning is not considered successful until the trusted workflow publishes the exact head's client handoff, the native build reports the registered stable URL, and a real Passkey login is verified. Production remains locked.
