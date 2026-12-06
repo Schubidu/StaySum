@@ -89,19 +89,27 @@ export async function reconcile(event,env,fetcher=fetch){
   }
 }
 
-// Non-secret, SHA-bound handoff for native Workers Builds. No deployment
-// credential, GitHub token, workload token or secret is passed to the build.
-export async function resolvePreview(sha,branch,fetcher=fetch){
+// Use the configured PR to avoid the anonymous commit-to-PR search endpoint.
+// Its live state and the latest protected handoff must both match this build.
+async function previewJson(response,label){
+  if(response.status===403||response.status===429){
+    const limited=response.status===429||response.headers.get("x-ratelimit-remaining")==="0"||response.headers.has("retry-after");
+    throw Error(label+" failed (HTTP "+response.status+(limited?", GitHub rate limit":"")+
+      "). Check the Preview GitHub API access and STAYSUM_PREVIEW_GITHUB_READ_TOKEN.");
+  }
+  return json(response,label);
+}
+export async function resolvePreview(sha,branch,configuredPr,{token,fetcher=fetch}={}){
   if(!safeSha(sha)||typeof branch!=="string"||!branch||branch==="main")throw Error("Invalid preview build context");
-  const headers={Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"};
-  const result=await request(fetcher,ghBase+"/commits/"+sha+"/pulls?per_page=100",{headers});
-  const pulls=await json(result,"Resolve PR");
-  if(!Array.isArray(pulls)||result.headers.get("link")?.includes('rel="next"'))throw Error("Ambiguous PR lookup");
-  const matches=pulls.filter(p=>p.state==="open"&&p.base?.ref==="main"&&p.base?.repo?.id===repositoryId&&p.head?.repo?.id===repositoryId&&p.head?.sha===sha&&p.head?.ref===branch);
-  if(matches.length!==1)throw Error("Expected exactly one open same-repository PR for this SHA and branch");
-  const n=matches[0].number;
+  const n=Number(configuredPr);
   previewName(n);
-  const statuses=await json(await request(fetcher,ghBase+"/commits/"+sha+"/statuses?per_page=100",{headers}),"Read client handoff");
+  if(configuredPr!==String(n))throw Error("Invalid configured preview PR");
+  const headers={Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"};
+  if(token)headers.Authorization="Bearer "+token;
+  const pr=await previewJson(await request(fetcher,ghBase+"/pulls/"+n,{headers}),"Read configured PR");
+  assertRepo(pr);
+  if(pr.number!==n||pr.state!=="open"||pr.base.ref!=="main"||pr.head.sha!==sha||pr.head.ref!==branch)throw Error("Configured PR does not match the live preview build");
+  const statuses=await previewJson(await request(fetcher,ghBase+"/commits/"+sha+"/statuses?per_page=100",{headers}),"Read client handoff");
   if(!Array.isArray(statuses))throw Error("Invalid status list");
   // Statuses are newest first. Never fall back to an older successful status.
   const s=statuses.find(x=>x.context===statusContext(n));
@@ -112,7 +120,7 @@ export async function resolvePreview(sha,branch,fetcher=fetch){
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   try{
     if(process.argv[2]==="resolve"){
-      const config=await resolvePreview(process.env.WORKERS_CI_COMMIT_SHA,process.env.WORKERS_CI_BRANCH);
+      const config=await resolvePreview(process.env.WORKERS_CI_COMMIT_SHA,process.env.WORKERS_CI_BRANCH,process.env.STAYSUM_ADMIN_PREVIEW_PR,{token:process.env.STAYSUM_PREVIEW_GITHUB_READ_TOKEN});
       console.log(JSON.stringify(config));
     }else{
       const event=JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH,"utf8"));

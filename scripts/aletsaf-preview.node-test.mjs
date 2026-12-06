@@ -70,13 +70,44 @@ test("head change during provision disables child and fails handoff",async()=>{
 });
 test("build handoff is exact head, repository, PR, origin and latest status",async()=>{
   const valid={context:statusContext(n),state:"success",description:"client_id="+clientId,creator:{login:"github-actions[bot]"},target_url:origin};
-  const make=(pulls,statuses)=>async url=>json(url.includes("/pulls?")?pulls:statuses);
-  assert.equal((await resolvePreview(sha,pr.head.ref,make([pr],[valid]))).clientId,clientId);
-  await assert.rejects(resolvePreview(sha,"other",make([pr],[valid])));
-  await assert.rejects(resolvePreview(sha,pr.head.ref,make([pr,pr],[valid])));
-  await assert.rejects(resolvePreview(sha,pr.head.ref,make([pr],[{...valid,state:"pending"},valid])));
-  await assert.rejects(resolvePreview(sha,pr.head.ref,make([pr],[{...valid,creator:{login:"unknown"}}])));
-  await assert.rejects(resolvePreview(sha,pr.head.ref,make([pr],[{...valid,target_url:"https://evil.invalid"}])));
+  const paths=[];
+  const resolve=(pull,statuses,branch=pr.head.ref,configuredPr=String(n))=>resolvePreview(sha,branch,configuredPr,{
+    token:"synthetic-read-token",
+    fetcher:async(url,init)=>{
+      const parsed=new URL(url);
+      assert.equal(parsed.origin,"https://api.github.com");
+      assert.equal(init.redirect,"error");
+      assert.equal(init.method??"GET","GET");
+      assert.equal(init.headers.Authorization,"Bearer synthetic-read-token");
+      paths.push(parsed.pathname);
+      return json(parsed.pathname.endsWith("/pulls/3")?pull:statuses);
+    },
+  });
+  assert.equal((await resolve(pr,[valid])).clientId,clientId);
+  assert.deepEqual(paths,["/repos/Schubidu/StaySum/pulls/3","/repos/Schubidu/StaySum/commits/"+sha+"/statuses"]);
+  await assert.rejects(resolve(pr,[valid],"other"));
+  await assert.rejects(resolve(pr,[valid],pr.head.ref,"03"));
+  await assert.rejects(resolve({...pr,number:n+1},[valid]));
+  await assert.rejects(resolve({...pr,state:"closed"},[valid]));
+  await assert.rejects(resolve({...pr,head:{...pr.head,sha:"b".repeat(40)}},[valid]));
+  await assert.rejects(resolve({...pr,head:{...pr.head,repo:{id:123}}},[valid]));
+  await assert.rejects(resolve(pr,[{...valid,state:"pending"},valid]));
+  await assert.rejects(resolve(pr,[{...valid,creator:{login:"unknown"}}]));
+  await assert.rejects(resolve(pr,[{...valid,target_url:"https://evil.invalid"}]));
+
+});
+
+test("anonymous API rejection reports only safe GitHub diagnostics",async()=>{
+  for(const [status,headers,diagnostic] of [
+    [403,{},/Read configured PR failed \(HTTP 403\)\./],
+    [403,{"x-ratelimit-remaining":"0"},/HTTP 403, GitHub rate limit/],
+    [429,{},/HTTP 429, GitHub rate limit/],
+  ]){
+    await assert.rejects(resolvePreview(sha,pr.head.ref,String(n),{fetcher:async(_url,init)=>{
+      assert.equal(init.headers.Authorization,undefined);
+      return new Response("private response body",{status,headers});
+    }}),error=>diagnostic.test(error.message)&&!error.message.includes("private response body"));
+  }
 });
 
 test("any uncertain or invalid provision response triggers confirmed revocation",async()=>{
