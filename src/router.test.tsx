@@ -1,9 +1,16 @@
 import { render, screen, cleanup } from "@testing-library/react";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { routeTree } from "./routeTree.gen";
 
-afterEach(cleanup);
+beforeEach(() => {
+  // The router scrolls after navigation. jsdom has no layout or scroll API.
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function open(path: string) {
   const router = createRouter({

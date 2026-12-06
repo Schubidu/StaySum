@@ -64,4 +64,4 @@ See [operator learning workflow](docs/training-review.md). Quarantine screening 
 
 ## Private training administration
 
-See [admin deployment and model return path](docs/admin.md). The dedicated Aletsaf OIDC Worker lists, approves/rejects and exports minimized quarantine records; no public read endpoint and no automatic training/promotion. Native admin Preview requires an exact managed client and a dedicated synthetic D1. Production remains locked until acceptance. The public browser still uses the bundled baseline.
+See [admin deployment and model return path](docs/admin.md). The dedicated TanStack Start Worker uses Aletsaf OIDC and lists, approves/rejects and exports minimized quarantine records; no public read endpoint and no automatic training/promotion. Native admin Preview requires an exact managed client and a dedicated synthetic D1. Production remains locked until acceptance. The public browser still uses the bundled baseline.

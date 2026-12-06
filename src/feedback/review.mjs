@@ -3,13 +3,14 @@ import {canonicalExample,validExample,modelVersion} from "./contract.mjs";
 // Operator-side quality screen. Never a source of approval. Input must be a
 // complete quarantine snapshot (including pending and rejected rows).
 const statuses=new Set(["pending","approved","rejected"]);
+export const isReviewStatus=value=>statuses.has(value);
 const generic=new Set("discount rate rental stay night meal morning food beverages coffee buffet service business standard access connection fee gebühr speisen getränke kaffee mit und and with inklusive including hotelangebot".split(" "));
 export const phraseKey=tokens=>tokens.join(" ").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim().replace(/\s+/g," ");
 export function reviewSnapshot(input){
   if(!Array.isArray(input)||input.length>5000)throw Error("Invalid quarantine snapshot");
   const seen=new Set(),entries=[];
   for(const row of input){
-    if(!row||typeof row!=="object"||Array.isArray(row)||Object.keys(row).sort().join(",")!=="example,received_day,status"||typeof row.example!=="string"||row.example.length>1024||!statuses.has(row.status)||typeof row.received_day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(row.received_day))throw Error("Invalid quarantine row");
+    if(!row||typeof row!=="object"||Array.isArray(row)||Object.keys(row).sort().join(",")!=="example,received_day,status"||typeof row.example!=="string"||row.example.length>1024||!isReviewStatus(row.status)||typeof row.received_day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(row.received_day))throw Error("Invalid quarantine row");
     let parsed;
     try{parsed=JSON.parse(row.example);}catch{throw Error("Invalid stored example");}
     if(!parsed||Object.keys(parsed).sort().join(",")!=="category,model,schema,tokens"||parsed.schema!==1||parsed.model!==modelVersion)throw Error("Invalid stored example version");
