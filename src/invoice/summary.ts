@@ -61,7 +61,7 @@ export function summarize(doc: DocumentSource, answer: unknown): Summary {
       tax = numeric + " %";
     } else if (treatment.kind === "exempt" || treatment.kind === "outside_scope") {
       const evidence = resolve(treatment.evidence).text;
-      const pattern = treatment.kind === "exempt" ? /steuerfrei|tax exempt|vat exempt/i : /nicht steuerbar|outside (the )?scope/i;
+      const pattern = treatment.kind === "exempt" ? /steuerfrei|tax exempt|vat exempt/i : /nicht steuerbar|not subject to vat|outside (the )?scope/i;
       if (!pattern.test(evidence)) throw new Error("Steuerbehandlung nicht ausdrücklich ausgewiesen.");
       tax = treatment.kind;
     } else if (treatment.kind !== "unknown") throw new Error("Ungültige Steuerbehandlung.");

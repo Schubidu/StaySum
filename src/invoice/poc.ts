@@ -2,6 +2,7 @@ import type { Category, DocumentSource, Extraction } from "./model";
 import { evidenceCatalog, decodeSelection } from "./evidence-catalog";
 import type { Candidate } from "./evidence-catalog";
 import { structureHints } from "./structure-hints";
+import { tableLayoutHints } from "./table-layout";
 import { parseCents } from "./money";
 import { trainCategoryClassifier } from "../classifier/train";
 
@@ -43,6 +44,7 @@ function suspicious(text:string):boolean {
 export function analyzeDocument(doc:DocumentSource,local:Record<string,Category>={}):ReviewPlan {
   const candidates=evidenceCatalog(doc);
   const classifier=trainCategoryClassifier();
+  const table=tableLayoutHints(doc,candidates);
   const notes:string[]=[];
   const rows:ReviewRow[]=[];
   const unassigned:ReviewRow[]=[];
@@ -52,9 +54,19 @@ export function analyzeDocument(doc:DocumentSource,local:Record<string,Category>
     const hint=structureHints(doc,line);
     const description=hint.description??line.id;
     const source=doc.lines.find(l=>l.id===description)!;
-    const category=local[description]??classifier.classify(source.text).category;
+    const layout=table.get(line.id);
+    const descriptionText=layout?.descriptionText??source.text;
+    // Generic discount labels without an identifiable service are not allocated.
+    const ambiguousDiscount=/\b(?:discount|rabatt|nachlass)\b/i.test(descriptionText)&&!/\b(?:room|zimmer|logis|breakfast|frühstück|parking|garage|lunch|dinner|mittagessen|abendessen)\b/i.test(descriptionText);
+    const category=local[description]??(ambiguousDiscount?"unknown":classifier.classify(descriptionText).category);
     const row:ReviewRow={source:line.id,description,role:"review",category,gross:"",net:"",vat:"",tax:hint.tax??"",amountIds:amounts.map(c=>c.id)};
     rows.push(row);
+    if(layout){
+      row.role=layout.role;row.gross=layout.gross??"";row.net=layout.net??"";row.vat=layout.vat??"";row.tax=layout.tax??"";
+      if(layout.note){row.note=layout.note;notes.push(layout.note);}
+      if(layout.role==="charge"&&category==="unknown")row.note="Leistung nicht eindeutig zugeordnet; ausgewiesener Betrag bleibt berücksichtigt.";
+      continue;
+    }
     if(!amounts.length){row.note="Betrag möglicherweise unleserlich.";continue;}
     if(hint.role==="ignore"||nonCharge(line.text)){row.role="ignore";continue;}
     if(amounts.length===1&&(hint.role==="invoice_total"||totalLabel(line.text))){
