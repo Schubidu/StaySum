@@ -26,7 +26,9 @@ const cwd=fileURLToPath(new URL("../admin/",import.meta.url));
 // writer that cf itself depends on. No additional dev-server needed.
 Object.assign(process.env,env);
 const buildContext={isPreview:mode==="preview"};
-const {config}=await loadAndParseConfig(join(cwd,"cloudflare.config.ts"),buildContext);
+const {result}=await loadAndParseConfig(join(cwd,"cloudflare.config.ts"),buildContext);
+if(!result.success)throw Error("Invalid admin config: "+JSON.stringify(result.error.issues));
+const config=result.data;
 if(!config.worker?.entrypoint||config.worker.name!=="staysum-admin")throw Error("Invalid admin Worker entrypoint");
 await cleanBuildOutputDir(cwd);
 const bundle=getWorkerBundleDir(cwd);
