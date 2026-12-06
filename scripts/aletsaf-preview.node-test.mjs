@@ -7,15 +7,23 @@ const pr={number:n,state:"open",head:{repo:{id:repositoryId},sha,ref:"feat/brows
 const env={GITHUB_EVENT_NAME:"pull_request_target",GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:"refs/heads/main",GITHUB_WORKFLOW_REF:"Schubidu/StaySum/.github/workflows/aletsaf-preview.yml@refs/heads/main",GH_TOKEN:"github-test",ACTIONS_ID_TOKEN_REQUEST_URL:"https://oidc.invalid/token",ACTIONS_ID_TOKEN_REQUEST_TOKEN:"oidc-request"};
 const event={number:n,action:"synchronize",pull_request:pr};
 const json=x=>Response.json(x);
-function mock({current=pr,latest=current,mode="none",badRedirect=false}={}){
+function mock({current=pr,latest=current,mode="none",badRedirect=false,putLost=false,recheckLost=false,revokeStatus=204,statusLost=false}={}){
   const calls=[];let reads=0;
   const fetcher=async(url,init)=>{
     const u=new URL(url);calls.push({url:u.href,method:init.method??"GET",body:init.body});
-    if(u.pathname==="/repos/Schubidu/StaySum/pulls/3")return json(reads++?latest:current);
+    if(u.pathname==="/repos/Schubidu/StaySum/pulls/3"){
+      const recheck=reads++>0;
+      if(recheck&&recheckLost)throw Error("untrusted response");
+      return json(recheck?latest:current);
+    }
     if(u.hostname==="oidc.invalid"){assert.equal(u.searchParams.get("audience"),"https://auth.schult.dev/api/ci");return json({value:"short-lived-test"});}
-    if(u.pathname.includes("/statuses/"))return json({});
+    if(u.pathname.includes("/statuses/")){
+      if(statusLost&&JSON.parse(init.body).state!=="pending")throw Error("untrusted response");
+      return json({});
+    }
     if(u.pathname.endsWith("/previews/3")){
-      if(init.method==="DELETE")return new Response(null,{status:204});
+      if(init.method==="DELETE")return new Response(null,{status:revokeStatus});
+      if(putLost)throw Error("response lost after possible commit");
       assert.equal(init.headers.Authorization,"Bearer short-lived-test");
       assert.deepEqual(JSON.parse(init.body),{redirectUri:origin+"/api/auth/aletsaf/callback"});
       return json({clientId,redirectUri:(badRedirect?"https://wrong.invalid":origin)+"/api/auth/aletsaf/callback",clientAuthMethod:mode,...(mode==="none"?{}:{clientSecret:"not-for-logs"})});
@@ -69,4 +77,20 @@ test("build handoff is exact head, repository, PR, origin and latest status",asy
   await assert.rejects(resolvePreview(sha,pr.head.ref,make([pr],[{...valid,state:"pending"},valid])));
   await assert.rejects(resolvePreview(sha,pr.head.ref,make([pr],[{...valid,creator:{login:"unknown"}}])));
   await assert.rejects(resolvePreview(sha,pr.head.ref,make([pr],[{...valid,target_url:"https://evil.invalid"}])));
+});
+
+test("any uncertain or invalid provision response triggers confirmed revocation",async()=>{
+  for(const options of [{badRedirect:true},{putLost:true},{recheckLost:true},{statusLost:true}]){
+    const h=mock(options);
+    await assert.rejects(reconcile(event,env,h.fetcher),/Provision failed; child disabled/);
+    assert.equal(h.calls.filter(c=>c.method==="DELETE").length,1);
+    const failure=h.calls.filter(c=>c.url.includes("/statuses/")).at(-1);
+    assert.equal(JSON.parse(failure.body).description,"Provision failed; child disabled");
+  }
+});
+test("unconfirmed revocation remains visible even if status publication fails",async()=>{
+  const h=mock({badRedirect:true,revokeStatus:503,statusLost:true});
+  await assert.rejects(reconcile(event,env,h.fetcher),/cleanup UNCONFIRMED/);
+  assert.equal(h.calls.filter(c=>c.method==="DELETE").length,1);
+  assert.equal(JSON.parse(h.calls.at(-1).body).description,"Provision failed; cleanup UNCONFIRMED");
 });

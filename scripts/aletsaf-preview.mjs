@@ -66,26 +66,26 @@ export async function reconcile(event,env,fetcher=fetch){
     // Never log a response body or export secrets. The first implementation
     // supports public PKCE clients only. Confidential children require a
     // separate protected delivery mechanism and must not be left active.
-    if(result?.clientAuthMethod!=="none"||Object.hasOwn(result,"clientSecret")){
-      const revoked=await request(fetcher,endpoint,{method:"DELETE",headers});
-      if(revoked.status!==204)throw Error("Unsupported client mode; cleanup failed");
-      throw Error("Unsupported client mode; child disabled");
-    }
+    if(result?.clientAuthMethod!=="none"||Object.hasOwn(result,"clientSecret"))throw Error("Unsupported client mode");
     if(!safeClient(result.clientId)||result.redirectUri!==redirectUri)throw Error("Unexpected provision response");
     // Verify current lifecycle again before publishing the handoff.
     const latest=await json(await request(fetcher,ghBase+"/pulls/"+n,{headers:ghHeaders}),"Recheck PR");
     assertRepo(latest);
     if(latest.state!=="open"||latest.base.ref!=="main"||latest.head.sha!==current.head.sha){
-      const revoked=await request(fetcher,endpoint,{method:"DELETE",headers});
-      if(revoked.status!==204)throw Error("Stale provision cleanup failed");
-      throw Error("PR changed during provisioning; child disabled");
+      throw Error("PR changed during provisioning");
     }
     await status("success","client_id="+result.clientId);
     return {pr:n,clientId:result.clientId,redirectUri};
   }catch{
-    // Do not leak OAuth responses, credentials or arbitrary remote errors.
-    await status("failure","Preview client provisioning failed");
-    throw Error("Aletsaf provisioning failed; inspect policy and client mode");
+    // A PUT can commit even when its response is lost. After any failed
+    // provisioning attempt, revoke once and report only verified safe state.
+    let revoked=false;
+    try{revoked=(await request(fetcher,endpoint,{method:"DELETE",headers})).status===204;}catch{/* outcome not confirmed */}
+    const diagnostic=revoked?"Provision failed; child disabled":"Provision failed; cleanup UNCONFIRMED";
+    // Status publication itself may fail. Keep the cleanup outcome visible
+    // in the runner diagnostic regardless of GitHub API availability.
+    try{await status("failure",diagnostic);}catch{/* status publication not confirmed */}
+    throw Error(diagnostic);
   }
 }
 
@@ -120,8 +120,8 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
       // Only safe client metadata can reach logs.
       console.log(JSON.stringify(result));
     }
-  }catch{
-    console.error("Preview lifecycle/configuration failed; check trusted context, policy, client mode and current status.");
+  }catch(error){
+    console.error(error instanceof Error&&["Provision failed; child disabled","Provision failed; cleanup UNCONFIRMED"].includes(error.message)?error.message:"Preview lifecycle/configuration failed; check trusted context, policy, client mode and current status.");
     process.exitCode=1;
   }
 }
