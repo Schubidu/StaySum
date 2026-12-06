@@ -1,7 +1,7 @@
 import type {DocumentSource} from "./model";
 import type {Candidate} from "./evidence-catalog";
 import {candidatesByLine} from "./evidence-catalog";
-import {continuationDescription,isTax} from "./structure-hints";
+import {continuationDescription,isTax,unrelatedPercentage} from "./structure-hints";
 import {isNonCharge,isTotalLabel,netLabel} from "./row-labels";
 import {parseCents} from "./money";
 
@@ -103,7 +103,7 @@ export function tableLayoutHints(doc:DocumentSource,candidates:Candidate[]):Map<
     if(section==="reversed"&&amounts.length===3&&consecutive(line.text,amounts)){
       const [gross,net,vat]=amounts;
       const tax=taxes.find(c=>c.start>vat!.start&&gap(line.text,vat!,c));
-      if(tax&&consistent([net!,vat!,gross!])&&prefix){
+      if(tax&&!unrelatedPercentage(line,tax)&&consistent([net!,vat!,gross!])&&prefix){
         hints.set(line.id,{role:"charge",gross:gross!.id,net:net!.id,vat:vat!.id,tax:tax.id,descriptionText:prefix});continue;
       }
     }
@@ -112,7 +112,7 @@ export function tableLayoutHints(doc:DocumentSource,candidates:Candidate[]):Map<
       const tax=taxes.find(c=>c.start>unit!.start&&c.start<total!.start&&gap(line.text,c,total!));
       const quantity=tax?line.text.slice(unit!.start+unit!.text.length,tax.start).match(/^\s*(?:€|EUR)?\s*(\d{1,6})\s*$/)?.[1]:undefined;
       const u=value(unit!),g=value(total!);
-      if(tax&&quantity&&BigInt(quantity)>0n&&u!==null&&g!==null&&u*BigInt(quantity)===g&&prefix){
+      if(tax&&!unrelatedPercentage(line,tax)&&quantity&&BigInt(quantity)>0n&&u!==null&&g!==null&&u*BigInt(quantity)===g&&prefix){
         const descriptionText=prefix.replace(date,"").trim();
         hints.set(line.id,{role:"charge",...(section==="netQuantity"?{net:total!.id}:{gross:total!.id}),tax:tax.id,descriptionText});continue;
       }
@@ -126,7 +126,7 @@ export function tableLayoutHints(doc:DocumentSource,candidates:Candidate[]):Map<
         // Tax must be the printed value immediately before the first
         // monetary column, not a percent inside the service description.
         const tax=taxes.find(c=>gap(line.text,c,amounts[0]!)&&c.start<amounts[0]!.start);
-        if(tax){
+        if(tax&&!unrelatedPercentage(line,tax)){
           const descriptionText=line.text.slice(0,tax.start).replace(date,"").replace(/^\d+\s+/,"").trim();
           if(descriptionText){
             hints.set(line.id,{role:"charge",...amountIds(amounts),tax:tax.id,descriptionText});

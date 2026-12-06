@@ -95,3 +95,48 @@ it("does not mistake an invoice identifier for a conflicting gross total",()=>{
   expect(plan.rows.filter(row=>row.role==="total")).toHaveLength(1);
   expect(summarize(doc,extractionFromPlan(doc,plan)).printedTotal).toBe(8000n);
 });
+
+describe("percentage semantics in recognized columns",()=>{
+  it.each([
+    {
+      layout:"reversed",
+      header:"Item Gross Net VAT Rate",
+      conflicting:"Room 107.00 100.00 7.00 10% discount",
+      valid:"Room 107.00 100.00 7.00 7%",
+      gross:10700n,net:10000n,vat:700n,
+    },
+    {
+      layout:"dated with running balance",
+      header:"Date Qty Item Tax Net Vat Total Balance",
+      conflicting:"15.03.2025 1 Room discount 10% 100.00 7.00 107.00 107.00",
+      valid:"15.03.2025 1 Room 7% 100.00 7.00 107.00 107.00",
+      gross:10700n,net:10000n,vat:700n,
+    },
+    {
+      layout:"gross quantity",
+      header:"Description Unit price Quantity VAT Total",
+      conflicting:"Room 50.00 2 10% surcharge 100.00",
+      valid:"Room 50.00 2 7% 100.00",
+      gross:10000n,net:null,vat:null,
+    },
+    {
+      layout:"net quantity",
+      header:"Item Unit price Quantity VAT Net amount",
+      conflicting:"Room 50.00 2 occupancy 10% 100.00",
+      valid:"Room 50.00 2 7% 100.00",
+      gross:null,net:10000n,vat:null,
+    },
+  ])("rejects contradictory percentages and recognizes genuine VAT in the $layout layout",({header,conflicting,valid,gross,net,vat})=>{
+    const disputed=document(["EUR",header,conflicting,"Invoice gross 107.00"]);
+    const plan=analyzeDocument(disputed);
+    expect(plan.rows[0]).toMatchObject({role:"review",tax:""});
+    const rejected=summarize(disputed,extractionFromPlan(disputed,plan));
+    expect(rejected.groups).toEqual([]);
+    expect(rejected.printedTotal).toBe(10700n);
+
+    const accepted=document(["EUR",header,valid,"Invoice gross 107.00"]);
+    const result=summarize(accepted,extractionFromPlan(accepted,analyzeDocument(accepted)));
+    expect(result.groups.map(({category,tax,count,gross,net,vat})=>({category,tax,count,gross,net,vat})))
+      .toEqual([{category:"accommodation",tax:"7 %",count:1,gross,net,vat}]);
+  });
+});

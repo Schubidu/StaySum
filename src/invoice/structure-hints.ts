@@ -6,14 +6,17 @@ export const isTax = (candidate: Candidate) => candidate.kind === "rate" || cand
 const legend = /(?:^|[|/;])\s*([A-Z][A-Z0-9]?)\s*[:=]\s*$/;
 const vatBefore = /\b(?:vat|mwst|ust|umsatzsteuer|mehrwertsteuer|tva)(?:\s*\.?\s*(?:rate|satz|steuersatz))?\s*[.:=]?\s*$/i;
 const vatAfter = /^\s*(?:vat|mwst|ust|umsatzsteuer|mehrwertsteuer|tva)\b/i;
-const unrelatedRate = /\b(?:discount|rabatt|nachlass|skonto|surcharge|zuschlag|service fee|service charge|occupancy|auslastung)\s*[:=]?\s*$/i;
-const unrelatedSuffix = /^\s*(?:discount|rabatt|nachlass|skonto|surcharge|zuschlag|service fee|service charge|occupancy|auslastung)\b/i;
+const unrelatedRate = /\b(?:discount|rabatt|nachlass|skonto|surcharge|zuschlag|service fee|service charge|occupancy|auslastung)\s*([:=])?\s*$/i;
+const unrelatedSuffix = /^\s*(?:added\s+)?(?:discount|rabatt|nachlass|skonto|surcharge|zuschlag|service fee|service charge|occupancy|auslastung)\b/i;
 
 export function unrelatedPercentage(line: SourceLine, candidate: Candidate) {
-  return candidate.kind === "rate" && (
-    unrelatedRate.test(line.text.slice(0, candidate.start)) ||
-    unrelatedSuffix.test(line.text.slice(candidate.start + candidate.text.length))
-  );
+  if (candidate.kind !== "rate") return false;
+  const before = line.text.slice(0, candidate.start);
+  const modifier = unrelatedRate.exec(before);
+  // In "5% Added Discount 19%", the modifier already describes 5%.
+  // An explicit delimiter, as in "Discount: 19%", binds the following rate.
+  const bindsFollowing = modifier && (modifier[1] || !/%\s*(?:added\s+)?$/i.test(before.slice(0, modifier.index)));
+  return Boolean(bindsFollowing) || unrelatedSuffix.test(line.text.slice(candidate.start + candidate.text.length));
 }
 
 export function taxLegends(doc: DocumentSource, byLine: Map<string, Candidate[]>) {
