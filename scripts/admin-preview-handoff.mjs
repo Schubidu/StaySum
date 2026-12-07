@@ -1,6 +1,6 @@
 import {createPublicKey,verify} from "node:crypto";
 import {databaseId,legacyPocDatabase,productionDatabase} from "../admin/database-policy.mjs";
-import {ghBase,latestAletsafStatus,previewJson,previewName,previewOrigin,repository,repositoryId,request,safeSha,validatedAletsafClient} from "./aletsaf-preview.mjs";
+import {ghBase,latestAletsafStatus,previewJson,previewName,previewOrigin,repository,repositoryId,request,safeClient,safeSha,validatedAletsafClient} from "./aletsaf-preview.mjs";
 
 // Native PR builds must never have a token for the existing production account.
 const productionAccount="8887c0e8deee01a8f456a8554e5ed973";
@@ -30,6 +30,17 @@ function expandDatabase(value){
   return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/,"$1-$2-$3-$4-$5");
 }
 
+export function verifyPreviewHandoff(description,{account,n,sha,clientId,key,expectedAuth}){
+  const match=typeof description==="string"&&/^([A-Za-z0-9_-]{22})\.([1-9][0-9]*)\.([A-Za-z0-9_-]{86})$/.exec(description);
+  if(!match||!safeSha(sha)||!safeClient(clientId)||!statusId(Number(match[2])))throw Error("Invalid preview D1 handoff");
+  const database=expandDatabase(match[1]);
+  if(!isolatedDatabase(database)||compactDatabase(database)!==match[1])throw Error("Invalid preview D1 handoff");
+  if(expectedAuth!==undefined&&match[2]!==String(expectedAuth))return null;
+  const payload=handoffPayload(account,n,sha,database,clientId,Number(match[2]));
+  if(!verify(null,Buffer.from(payload),key,Buffer.from(match[3],"base64url")))throw Error("Invalid preview handoff signature");
+  return database;
+}
+
 export async function resolveAdminPreview(sha,branch,{token,account,publicKey,fetcher=fetch,attempts=16,pause=()=>new Promise(resolve=>setTimeout(resolve,5000))}={}){
   if(!safeSha(sha)||typeof branch!=="string"||!branch||branch==="main")throw Error("Invalid preview build context");
   if(!isolatedAccount(account))throw Error("Invalid preview account");
@@ -57,15 +68,9 @@ export async function resolveAdminPreview(sha,branch,{token,account,publicKey,fe
     }
     if(auth?.state==="success"&&d1?.state==="success"){
       const clientId=validatedAletsafClient(auth,n);
-      const handoff=/^([A-Za-z0-9_-]{22})\.([1-9][0-9]*)\.([A-Za-z0-9_-]{86})$/.exec(d1.description??"");
-      if(!handoff||!statusId(auth.id))throw Error("Invalid preview D1 handoff");
-      const database=expandDatabase(handoff[1]);
-      if(!isolatedDatabase(database)||compactDatabase(database)!==handoff[1])throw Error("Invalid preview D1 handoff");
-      if(handoff[2]===String(auth.id)){
-        const payload=handoffPayload(account,n,sha,database,clientId,auth.id);
-        if(!verify(null,Buffer.from(payload),key,Buffer.from(handoff[3],"base64url")))throw Error("Invalid preview handoff signature");
-        return {pr:n,previewName:previewName(n),origin:previewOrigin(n),clientId,database,authStatus:auth.id};
-      }
+      if(!statusId(auth.id))throw Error("Invalid preview D1 handoff");
+      const database=verifyPreviewHandoff(d1.description,{account,n,sha,clientId,key,expectedAuth:auth.id});
+      if(database)return {pr:n,previewName:previewName(n),origin:previewOrigin(n),clientId,database,authStatus:auth.id,provenance:sha+":"+d1.description};
       // The Aletsaf workflow can publish a new status for the same SHA.
       // Wait for the D1 status tied to that exact publication.
     }

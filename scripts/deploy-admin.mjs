@@ -24,6 +24,7 @@ let preview;
 const sha=env.WORKERS_CI_COMMIT_SHA,branch=env.WORKERS_CI_BRANCH;
 const resolveOptions={token:githubReadToken,account:env.STAYSUM_PREVIEW_CF_ACCOUNT_ID,publicKey:env.STAYSUM_PREVIEW_HANDOFF_PUBLIC_KEY};
 if(mode==="preview"){
+  delete env.STAYSUM_ADMIN_PREVIEW_PROVENANCE;
   if(automated){
     if(!isolatedAccount(env.STAYSUM_PREVIEW_CF_ACCOUNT_ID)||env.CLOUDFLARE_ACCOUNT_ID!==env.STAYSUM_PREVIEW_CF_ACCOUNT_ID){
       throw Error("Native preview requires its isolated Cloudflare account");
@@ -32,6 +33,7 @@ if(mode==="preview"){
     if(sha!==head)throw Error("Admin preview checkout SHA mismatch");
     preview=await resolveAdminPreview(sha,branch,resolveOptions);
     env.STAYSUM_ADMIN_PREVIEW_DB_ID=preview.database;
+    env.STAYSUM_ADMIN_PREVIEW_PROVENANCE=preview.provenance;
   }else{
     // Keep the existing isolated trigger available until operator cutover.
     if(!env.STAYSUM_ADMIN_PREVIEW_DB_ID)throw Error("No dedicated synthetic D1 configured for this PR");

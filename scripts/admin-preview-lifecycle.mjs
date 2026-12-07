@@ -1,8 +1,8 @@
-import {createPrivateKey,sign} from "node:crypto";
+import {createPrivateKey,createPublicKey,sign} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {pathToFileURL} from "node:url";
 import {assertRepo,ghBase,latestAletsafStatus,previewJson,previewName,previewOrigin,repository,repositoryId,request,safeSha,validatedAletsafClient} from "./aletsaf-preview.mjs";
-import {compactDatabase,d1Context,githubHeaders,handoffPayload,isolatedAccount,isolatedDatabase,matchesHead,readStatuses,statusId} from "./admin-preview-handoff.mjs";
+import {compactDatabase,d1Context,githubHeaders,handoffPayload,isolatedAccount,isolatedDatabase,matchesHead,readStatuses,statusId,verifyPreviewHandoff} from "./admin-preview-handoff.mjs";
 
 const workflow=repository+"/.github/workflows/aletsaf-preview.yml@refs/heads/main";
 const signalFile="admin-preview-revoke.yml";
@@ -70,6 +70,10 @@ async function cloudflare(env,fetcher){
   async function api(path,method="GET",body,allowMissing=false){
     const response=await request(fetcher,base+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});
     if(method==="DELETE"&&(response.status===204||response.status===404&&allowMissing))return null;
+    if(response.status===404&&typeof allowMissing==="number"){
+      const missing=await response.json().catch(()=>null);
+      if(missing?.success===false&&missing.errors?.length===1&&missing.errors[0].code===allowMissing)return null;
+    }
     if(!response.ok)throw Error("Cloudflare "+method+" "+path.split("/")[1]+" failed (HTTP "+response.status+")");
     const envelope=await response.json().catch(()=>{throw Error("Invalid Cloudflare preview response");});
     if(envelope?.success!==true)throw Error("Cloudflare rejected preview operation");
@@ -130,6 +134,40 @@ function databaseOperations(cf,n){
   };
 }
 
+function previewOperations(cf,n){
+  const name=previewName(n),origin=previewOrigin(n);
+  const collection=cf.workerPath+"/previews/";
+  const key=createPublicKey(cf.key);
+  async function lookup(){
+    const response=await cf.api(collection+name,"GET",undefined,10025);
+    if(!response)return null;
+    const {result}=response;
+    if(!cfId(result?.id)||result.name!==name||result.slug!==name||!Array.isArray(result.urls)||!result.urls.includes(origin)){
+      throw Error("Unexpected named Preview identity");
+    }
+    return result.id;
+  }
+  async function owned(id){
+    const {result,result_info}=await cf.api(collection+id+"/deployments?per_page=100");
+    if(!Array.isArray(result)||!result.length||result_info?.total_count!==result.length){
+      throw Error("Incomplete Preview deployment ownership inventory");
+    }
+    for(const deployment of result){
+      const env=deployment?.env;
+      const provenance=env?.ADMIN_PREVIEW_PROVENANCE?.text;
+      const [sha,description,extra]=typeof provenance==="string"?provenance.split(":"):[];
+      try{
+        const database=verifyPreviewHandoff(description,{account:cf.account,n,sha,clientId:env?.ALETSAF_CLIENT_ID?.text,key});
+        if(extra!==undefined||env.ADMIN_ENV?.text!=="preview"||env.ADMIN_ORIGIN?.text!==origin||env.TRAINING?.type!=="d1"||env.TRAINING.database_id!==database){
+          throw Error("Preview binding mismatch");
+        }
+      }catch{throw Error("Preview deployment ownership not verified");}
+    }
+    if(await lookup()!==id)throw Error("Named Preview changed during ownership verification");
+  }
+  return {lookup,owned,remove:id=>cf.api(collection+id,"DELETE",undefined,true)};
+}
+
 async function activeBuilds(cf,branch){
   for(let page=1;page<=10;page++){
     const {result,result_info}=await cf.api("/builds/workers/"+cf.worker+"/builds?page="+page+"&per_page=100");
@@ -179,15 +217,23 @@ export async function reconcileAdminPreview(event,env,fetcher=fetch,waitOptions)
     await recheck();
     let id=await db.lookup();
     if(cleanup){
-      if(id){
-        await db.owned(id);
-        await waitForBuilds(cf,initial.head.ref,waitOptions);
+      const preview=previewOperations(cf,n);
+      await waitForBuilds(cf,initial.head.ref,waitOptions);
+      await recheck();
+      const previewId=await preview.lookup();
+      if(id)await db.owned(id);
+      if(previewId){
+        await preview.owned(previewId);
         await recheck();
-        await cf.api(cf.workerPath+"/previews/"+previewName(n),"DELETE",undefined,true);
+        await preview.remove(previewId);
+      }
+      if(await preview.lookup())throw Error("Named Preview still exists after cleanup");
+      if(id){
         await db.owned(id);
         await recheck();
         await db.remove(id);
       }
+      if(await db.lookup())throw Error("Named Preview D1 still exists after cleanup");
       return {pr:n,cleaned:true,aletsafOperatorRevocation:initial.base.ref!=="main"};
     }
 

@@ -29,7 +29,21 @@ const auth=(n,id=n+100)=>({id,context:statusContext(n),state:"success",descripti
 function harness(){
   const pulls=new Map([[11,pr(11)],[12,pr(12)]]);
   const statuses=new Map([[sha,[auth(11),auth(12)]]]);
-  const dbs=new Map(),calls=[],aliases=new Set(["pr-11","pr-12"]);
+  const dbs=new Map(),calls=[],aliases=new Map();
+  function deploy(n,revision,database){
+    const status=statuses.get(revision).find(s=>s.context===d1Context(n)&&s.state==="success");
+    aliases.set("pr-"+n,{
+      id:String(n).padStart(32,"0"),
+      origin:previewOrigin(n),
+      deployments:[{env:{
+        ADMIN_PREVIEW_PROVENANCE:{type:"plain_text",text:revision+":"+status.description},
+        ADMIN_ENV:{type:"plain_text",text:"preview"},
+        ADMIN_ORIGIN:{type:"plain_text",text:previewOrigin(n)},
+        ALETSAF_CLIENT_ID:{type:"plain_text",text:client(n)},
+        TRAINING:{type:"d1",database_id:database},
+      }}],
+    });
+  }
   const control={failMigration:false,builds:[],afterMigration:undefined,signalRan:true};
   let creations=0;
   const envelope=(result,result_info)=>Response.json({success:true,result,result_info});
@@ -62,9 +76,14 @@ function harness(){
     const route=path.replace("/client/v4/accounts/"+account,"");
     if(route==="/workers/workers/"+worker)return envelope({id:worker,name:"staysum-admin"});
     if(route==="/builds/workers/"+worker+"/builds")return envelope(control.builds,{total_pages:1});
-    if(route.startsWith("/workers/workers/"+worker+"/previews/")&&method==="DELETE"){
-      const name=route.split("/").at(-1);
-      return aliases.delete(name)?envelope(null):missing();
+    if(route.startsWith("/workers/workers/"+worker+"/previews/")){
+      const [reference,inventory]=route.split("/previews/")[1].split("/");
+      const entry=[...aliases.entries()].find(([name,preview])=>name===reference||preview.id===reference);
+      if(!entry)return Response.json({success:false,errors:[{code:10025}]},{status:404});
+      const [name,preview]=entry;
+      if(method==="DELETE"){aliases.delete(name);return envelope(null);}
+      if(inventory==="deployments")return envelope(preview.deployments,{total_count:preview.deployments.length});
+      return envelope({id:preview.id,name,slug:name,urls:[preview.origin]});
     }
     if(route==="/d1/database"&&method==="GET"){
       return envelope([...dbs.values()].filter(db=>db.name===u.searchParams.get("name")));
@@ -95,7 +114,7 @@ function harness(){
     control.afterMigration?.();
     return envelope([{success:true}]);
   };
-  return {pulls,statuses,dbs,calls,aliases,control,fetcher,creations:()=>creations};
+  return {pulls,statuses,dbs,calls,aliases,deploy,control,fetcher,creations:()=>creations};
 }
 
 test("isolates two concurrent PRs, preserves one PR's D1 on a new head and cleans only the closed PR",async()=>{
@@ -108,6 +127,7 @@ test("isolates two concurrent PRs, preserves one PR's D1 on a new head and clean
     assert.equal(resolved.clientId,client(result.pr));
     assert.equal(resolved.origin,previewOrigin(result.pr));
     assert.equal(h.dbs.get(result.database).migrated,true);
+    h.deploy(result.pr,sha,result.database);
   }
   h.dbs.get(results[0].database).rows.push("synthetic-isolation");
   assert.deepEqual(h.dbs.get(results[1].database).rows,[]);
@@ -164,7 +184,8 @@ test("never publishes success when the head changes during migration",async()=>{
 
 test("retarget cleanup validates the signal, live PR and native build state",async()=>{
   const h=harness();
-  await reconcile(event(pr(11)),env,h.fetcher);
+  const {database:id}=await reconcile(event(pr(11)),env,h.fetcher);
+  h.deploy(11,sha,id);
   const signal={action:"completed",workflow_run:{
     id:45,run_attempt:1,workflow_id:42,path:".github/workflows/admin-preview-revoke.yml",
     display_title:"StaySum admin revoke #11",event:"pull_request_target",conclusion:"success",head_repository:{id:repositoryId},
@@ -175,6 +196,7 @@ test("retarget cleanup validates the signal, live PR and native build state",asy
   h.control.signalRan=true;
   assert.deepEqual(await reconcile(signal,runEnv,h.fetcher),{skipped:true});
   h.pulls.get(11).base.ref="elsewhere";
+  h.dbs.delete(id);
   h.control.builds=[{status:"running",build_trigger_metadata:{branch:pr(11).head.ref}}];
   await assert.rejects(reconcile(signal,runEnv,h.fetcher,{attempts:1}),/build still active/);
   assert.equal(h.calls.some(c=>c.method==="DELETE"),false);
@@ -212,4 +234,43 @@ test("the D1 signer requires the Aletsaf client emitted by the trusted job",asyn
     ...env,STAYSUM_PREVIEW_EXPECTED_CLIENT_ID:client(12),
   },h.fetcher),/differs from trusted workflow output/);
   assert.equal(h.creations(),0);
+});
+
+test("removes a signed orphaned Preview even when its D1 is already gone",async()=>{
+  const h=harness();
+  const {database:id}=await reconcile(event(pr(11)),env,h.fetcher);
+  h.deploy(11,sha,id);
+  h.dbs.delete(id);
+  h.pulls.get(11).state="closed";
+  await reconcile(event(h.pulls.get(11),"closed"),env,h.fetcher);
+  assert.equal(h.aliases.has("pr-11"),false);
+  await reconcile(event(h.pulls.get(11),"closed"),env,h.fetcher);
+  const deletes=h.calls.filter(call=>call.method==="DELETE");
+  assert.equal(deletes.length,1);
+  assert.ok(deletes[0].path.endsWith("/previews/"+String(11).padStart(32,"0")));
+});
+
+test("fails closed if a same-name orphan lacks deployment ownership evidence",async()=>{
+  const h=harness();
+  const {database:id}=await reconcile(event(pr(11)),env,h.fetcher);
+  h.deploy(11,sha,id);
+  h.dbs.delete(id);
+  delete h.aliases.get("pr-11").deployments[0].env.ADMIN_PREVIEW_PROVENANCE;
+  h.pulls.get(11).state="closed";
+  await assert.rejects(reconcile(event(h.pulls.get(11),"closed"),env,h.fetcher),/Preview deployment ownership/);
+  assert.equal(h.aliases.has("pr-11"),true);
+  assert.equal(h.calls.some(c=>c.method==="DELETE"),false);
+});
+
+test("removes an owned D1 when the named Preview is already absent",async()=>{
+  const h=harness();
+  const {database:id}=await reconcile(event(pr(11)),env,h.fetcher);
+  h.pulls.get(11).state="closed";
+  const closed=event(h.pulls.get(11),"closed");
+  assert.deepEqual(await reconcile(closed,env,h.fetcher),{pr:11,cleaned:true,aletsafOperatorRevocation:false});
+  assert.equal(h.dbs.has(id),false);
+  assert.deepEqual(await reconcile(closed,env,h.fetcher),{pr:11,cleaned:true,aletsafOperatorRevocation:false});
+  const deletes=h.calls.filter(call=>call.method==="DELETE");
+  assert.equal(deletes.length,1);
+  assert.ok(deletes[0].path.endsWith("/d1/database/"+id));
 });
