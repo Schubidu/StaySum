@@ -1,6 +1,6 @@
 # Aletsaf admin preview lifecycle
 
-GitHub hosted ubuntu-latest does the identity lifecycle only. Cloudflare Workers Builds remains the deployment platform; no Cloudflare credential in GitHub. All Aletsaf credentials used by the privileged workflow are short-lived workload tokens. The user must explicitly activate the repository variable STAYSUM_ADMIN_PREVIEWS_ENABLED=true only after the remaining admin runtime and Cloudflare build configuration are ready.
+GitHub-hosted ubuntu-latest handles the Aletsaf identity lifecycle. Native Cloudflare Workers Builds remains the deployment platform. The separate [admin preview controller](admin-preview-automation.md) uses a protected, isolated Cloudflare credential for D1 and cleanup. All Aletsaf credentials used by the privileged workflow are short-lived workload tokens. The user must explicitly activate the repository variable STAYSUM_ADMIN_PREVIEWS_ENABLED=true only after the remaining admin runtime and Cloudflare build configuration are ready.
 
 ## Aletsaf policy (exact values)
 
@@ -28,6 +28,8 @@ Workload audience: https://auth.schult.dev/api/ci
 Do not activate a broad wildcard policy. This is intentionally a trusted base-branch workflow, not a workflow running PR-controlled code. Do not change the event to pull_request. Only same-repository PRs targeting main are accepted. Provisioning is opt-in via the repository variable; close always attempts cleanup (a disabled/missing policy currently causes a visible failure). Retargeting away from main is not automatically handled by this workflow; disable the corresponding child manually if needed. No automatic expiry is assumed.
 
 ## Deployment handoff
+
+The [automated resolver](admin-preview-automation.md) discovers the PR from the native branch and SHA and requires the signed D1 handoff in addition to the Aletsaf status. The commands below document compatibility with legacy branch-specific triggers during cutover.
 
 The trusted workflow registers the exact intended PR-specific callback and publishes only the returned non-secret client ID as a SHA-bound commit status, scoped by PR number. It does not derive IDs. A native Cloudflare build may read this public status without a GitHub token using:
 

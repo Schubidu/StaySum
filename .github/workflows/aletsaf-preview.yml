@@ -3,21 +3,30 @@ name: Aletsaf admin preview lifecycle
 on:
   pull_request_target:
     branches: [main]
-    types: [opened, reopened, synchronize, ready_for_review, closed]
+    types: [opened, reopened, synchronize, ready_for_review, edited, closed]
+  workflow_run:
+    workflows: [StaySum admin preview revoke signal]
+    types: [completed]
+
+concurrency:
+  group: ${{ github.event.pull_request.number && format('StaySum admin revoke #{0}', github.event.pull_request.number) || github.event.workflow_run.display_title }}
+  queue: max
+  cancel-in-progress: false
 
 permissions: {}
 
 jobs:
   lifecycle:
     if: >-
+      github.event_name == 'pull_request_target' &&
+      (github.event.action != 'edited' || github.event.changes.base.ref.from != null) &&
       github.repository_id == '1484417083' &&
       github.event.pull_request.head.repo.id == github.event.repository.id &&
       (github.event.action == 'closed' || vars.STAYSUM_ADMIN_PREVIEWS_ENABLED == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    concurrency:
-      group: staysum-admin-client-${{ github.event.pull_request.number }}
-      cancel-in-progress: false
+    outputs:
+      client_id: ${{ steps.aletsaf.outputs.client_id }}
     environment: staysum-admin-pr-${{ github.event.pull_request.number }}
     permissions:
       contents: read
@@ -32,6 +41,42 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Reconcile managed preview client
+        id: aletsaf
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/aletsaf-preview.mjs
+
+  database:
+    needs: lifecycle
+    if: >-
+      always() &&
+      github.repository_id == '1484417083' &&
+      vars.STAYSUM_PREVIEW_CF_ACCOUNT_ID != '' &&
+      ((github.event_name == 'pull_request_target' &&
+        github.event.pull_request.head.repo.id == github.event.repository.id &&
+        (github.event.action == 'closed' ||
+          (needs.lifecycle.result == 'success' && vars.STAYSUM_ADMIN_D1_PREVIEWS_ENABLED == 'true'))) ||
+       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'pull_request_target'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: staysum-admin-preview-control
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Reconcile isolated admin preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAYSUM_PREVIEW_CF_ACCOUNT_ID: ${{ vars.STAYSUM_PREVIEW_CF_ACCOUNT_ID }}
+          STAYSUM_PREVIEW_CF_WORKER_ID: ${{ vars.STAYSUM_PREVIEW_CF_WORKER_ID }}
+          STAYSUM_PREVIEW_CF_TOKEN: ${{ secrets.STAYSUM_PREVIEW_CF_TOKEN }}
+          STAYSUM_PREVIEW_HANDOFF_PRIVATE_KEY: ${{ secrets.STAYSUM_PREVIEW_HANDOFF_PRIVATE_KEY }}
+          STAYSUM_PREVIEW_EXPECTED_CLIENT_ID: ${{ needs.lifecycle.outputs.client_id }}
+        run: node scripts/admin-preview-lifecycle.mjs
