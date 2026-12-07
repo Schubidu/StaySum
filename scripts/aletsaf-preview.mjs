@@ -1,5 +1,5 @@
 /* global process, fetch, URL, console, AbortSignal */
-import {readFile} from "node:fs/promises";
+import {appendFile,readFile} from "node:fs/promises";
 import {pathToFileURL} from "node:url";
 
 export const repository="Schubidu/StaySum";
@@ -7,20 +7,20 @@ export const repositoryId=1484417083;
 export const issuer="https://auth.schult.dev";
 export const parent="u7xQwxtLY7P9uPmnn4ZklSZS";
 export const callbackPath="/api/auth/aletsaf/callback";
-const actions=["opened","reopened","synchronize","ready_for_review","closed"];
+const actions=["opened","reopened","synchronize","ready_for_review","edited","closed"];
 export const previewName=n=>{
   if(!Number.isSafeInteger(n)||n<1||n>2147483647)throw Error("Invalid PR number");
   return "pr-"+n;
 };
 export const previewOrigin=n=>"https://"+previewName(n)+".staysum-admin.schult.dev";
 export const statusContext=n=>"staysum-admin/aletsaf-preview/"+previewName(n);
-const safeSha=s=>typeof s==="string"&&/^[a-f0-9]{40}$/.test(s);
-const safeClient=s=>typeof s==="string"&&/^prv_[A-Za-z0-9_-]{22}$/.test(s);
-const ghBase="https://api.github.com/repos/"+repository;
-function assertRepo(pr){
+export const safeSha=s=>typeof s==="string"&&/^[a-f0-9]{40}$/.test(s);
+export const safeClient=s=>typeof s==="string"&&/^prv_[A-Za-z0-9_-]{22}$/.test(s);
+export const ghBase="https://api.github.com/repos/"+repository;
+export function assertRepo(pr){
   if(pr?.head?.repo?.id!==repositoryId||pr?.base?.repo?.id!==repositoryId)throw Error("Unexpected PR repository");
 }
-async function request(fetcher,url,init={}){
+export async function request(fetcher,url,init={}){
   return fetcher(url,{...init,redirect:"error",signal:AbortSignal.timeout(20000)});
 }
 async function json(response,label){
@@ -91,7 +91,7 @@ export async function reconcile(event,env,fetcher=fetch){
 
 // Use the configured PR to avoid the anonymous commit-to-PR search endpoint.
 // Its live state and the latest protected handoff must both match this build.
-async function previewJson(response,label){
+export async function previewJson(response,label){
   if(response.status===403||response.status===429){
     const limited=response.status===429||response.headers.get("x-ratelimit-remaining")==="0"||response.headers.has("retry-after");
     throw Error(label+" failed (HTTP "+response.status+(limited?", GitHub rate limit":"")+
@@ -110,12 +110,21 @@ export async function resolvePreview(sha,branch,configuredPr,{token,fetcher=fetc
   assertRepo(pr);
   if(pr.number!==n||pr.state!=="open"||pr.base.ref!=="main"||pr.head.sha!==sha||pr.head.ref!==branch)throw Error("Configured PR does not match the live preview build");
   const statuses=await previewJson(await request(fetcher,ghBase+"/commits/"+sha+"/statuses?per_page=100",{headers}),"Read client handoff");
+  const s=latestAletsafStatus(statuses,n);
+  const clientId=validatedAletsafClient(s,n);
+  return {pr:n,previewName:previewName(n),origin:previewOrigin(n),clientId,redirectUri:previewOrigin(n)+callbackPath,issuer};
+}
+
+export function latestAletsafStatus(statuses,n){
   if(!Array.isArray(statuses))throw Error("Invalid status list");
+  return statuses.find(x=>x.context===statusContext(n));
+}
+
+export function validatedAletsafClient(s,n){
   // Statuses are newest first. Never fall back to an older successful status.
-  const s=statuses.find(x=>x.context===statusContext(n));
   const clientId=s?.description?.match(/^client_id=(prv_[A-Za-z0-9_-]{22})$/)?.[1];
   if(s?.state!=="success"||s.creator?.login!=="github-actions[bot]"||!safeClient(clientId)||s.target_url!==previewOrigin(n))throw Error("Aletsaf handoff not ready for this SHA");
-  return {pr:n,previewName:previewName(n),origin:previewOrigin(n),clientId,redirectUri:previewOrigin(n)+callbackPath,issuer};
+  return clientId;
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   try{
@@ -125,6 +134,12 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
     }else{
       const event=JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH,"utf8"));
       const result=await reconcile(event,process.env);
+      if(process.env.GITHUB_OUTPUT&&safeClient(result.clientId)){
+        await appendFile(process.env.GITHUB_OUTPUT,"client_id="+result.clientId+"\n");
+      }
+      if(process.env.GITHUB_OUTPUT&&result.disabled===true){
+        await appendFile(process.env.GITHUB_OUTPUT,"revoked=true\n");
+      }
       // Only safe client metadata can reach logs.
       console.log(JSON.stringify(result));
     }

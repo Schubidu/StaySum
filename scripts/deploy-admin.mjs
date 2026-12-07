@@ -19,12 +19,11 @@ if(mode==="production"){
   delete env.STAYSUM_ADMIN_PRODUCTION_APPROVED_SHA;
 }
 if(mode==="preview"){
-  // One explicitly provisioned synthetic D1 per PR. Do not silently share.
   if(!env.STAYSUM_ADMIN_PREVIEW_DB_ID)throw Error("No dedicated synthetic D1 configured for this PR");
-  const p=await resolvePreview(env.WORKERS_CI_COMMIT_SHA,env.WORKERS_CI_BRANCH,env.STAYSUM_ADMIN_PREVIEW_PR,{token:githubReadToken});
-  env.STAYSUM_ADMIN_ORIGIN=p.origin;
-  env.STAYSUM_ADMIN_CLIENT_ID=p.clientId;
-  args.push("--preview-name",p.previewName);
+  const preview=await resolvePreview(env.WORKERS_CI_COMMIT_SHA,env.WORKERS_CI_BRANCH,env.STAYSUM_ADMIN_PREVIEW_PR,{token:githubReadToken});
+  env.STAYSUM_ADMIN_ORIGIN=preview.origin;
+  env.STAYSUM_ADMIN_CLIENT_ID=preview.clientId;
+  args.push("--preview-name",preview.previewName);
 }
 if(mode==="check")args.push("--dry-run");
 const cwd=fileURLToPath(new URL("../admin/",import.meta.url));

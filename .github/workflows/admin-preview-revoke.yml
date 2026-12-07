@@ -1,0 +1,20 @@
+name: StaySum admin preview revoke signal
+run-name: 'StaySum admin revoke #${{ github.event.pull_request.number }}'
+
+on:
+  pull_request_target:
+    types: [edited, closed]
+
+permissions: {}
+
+jobs:
+  signal:
+    if: >-
+      github.repository_id == '1484417083' &&
+      github.event.pull_request.head.repo.id == github.event.repository.id &&
+      github.event.pull_request.base.ref != 'main' &&
+      (github.event.action == 'closed' || github.event.changes.base.ref.from == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Signal for trusted main cleanup"

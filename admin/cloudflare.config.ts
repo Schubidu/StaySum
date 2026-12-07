@@ -1,10 +1,7 @@
 import {bindings,defineConfig} from "cf/config";
 
-const legacyPocDatabase="e064a6bf-8f2f-43e5-95d4-d955eff7b061";
-// Pin the operator-provisioned EU database in a reviewed change so that
-// Preview builds can reject it without access to Production build variables.
-const productionDatabase: string | null = null;
-const databaseId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+import {databaseId,legacyPocDatabase,productionDatabase} from "./database-policy.mjs";
+
 const commitSha=/^[a-f0-9]{40}$/;
 
 export function adminConfig(isPreview:boolean,env:NodeJS.ProcessEnv,productionDb:string|null){
