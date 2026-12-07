@@ -137,6 +137,9 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
       if(process.env.GITHUB_OUTPUT&&safeClient(result.clientId)){
         await appendFile(process.env.GITHUB_OUTPUT,"client_id="+result.clientId+"\n");
       }
+      if(process.env.GITHUB_OUTPUT&&result.disabled===true){
+        await appendFile(process.env.GITHUB_OUTPUT,"revoked=true\n");
+      }
       // Only safe client metadata can reach logs.
       console.log(JSON.stringify(result));
     }

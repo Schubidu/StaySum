@@ -51,3 +51,6 @@ cf_get "accounts/8887c0e8deee01a8f456a8554e5ed973/builds/builds/$build_uuid/logs
 ```
 
 Prüfe bei gekürzten Logs `result.truncated` und frage mit `result.cursor` weitere Seiten ab. Lies Logdaten lokal und gib nur bereinigte Fehlermeldungen weiter. Nach einer Korrektur den Check für den neuen Commit, den SHA-gebundenen Aletsaf-Handoff und den stabilen Preview-Ursprung prüfen. Die Live-Abnahme im Browser erfordert einen berechtigten Passkey.
+
+
+Nach dem Admin-Cutover über Variante B kommen Admin-Build- und Deployment-Diagnosen aus den GitHub-Workflows `Quality`, `Aletsaf admin preview lifecycle` und `Deploy tested Admin preview`. Vergleiche Run, Attempt, PR, SHA und Artefakt-Digest mit dem veröffentlichten Status. Die lesende Cloudflare-API kann die Worker-Einstellungen und das exakte Custom Domain prüfen. Die native Workers-Builds-Diagnose gilt weiterhin für die öffentliche SPA. Das [Admin-Runbook](admin-preview-automation.md) beschreibt die Live-Abnahme.

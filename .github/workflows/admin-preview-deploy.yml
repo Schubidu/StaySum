@@ -1,0 +1,70 @@
+name: Deploy tested Admin preview
+
+on:
+  workflow_run:
+    workflows: [Quality]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  admit:
+    if: >-
+      github.repository_id == '1484417083' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      vars.STAYSUM_ADMIN_ARTIFACT_PREVIEWS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      pr: ${{ steps.admit.outputs.pr }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the exact tested PR
+        id: admit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/admin-preview-artifact.mjs >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: admit
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: staysum-admin-preview-control
+    concurrency:
+      group: StaySum admin revoke #${{ needs.admit.outputs.pr }}
+      queue: max
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22.23.5"
+          package-manager-cache: false
+      - name: Install trusted cf from the main lockfile
+        run: npm ci --ignore-scripts
+      - name: Validate artifact, reconcile resources and deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAYSUM_PREVIEW_LOCK_PR: ${{ needs.admit.outputs.pr }}
+          STAYSUM_PREVIEW_CF_ACCOUNT_ID: ${{ vars.STAYSUM_PREVIEW_CF_ACCOUNT_ID }}
+          STAYSUM_PREVIEW_CF_ZONE_ID: ${{ vars.STAYSUM_PREVIEW_CF_ZONE_ID }}
+          STAYSUM_PREVIEW_CF_TOKEN: ${{ secrets.STAYSUM_PREVIEW_CF_TOKEN }}
+          STAYSUM_PREVIEW_OWNERSHIP_KEY: ${{ secrets.STAYSUM_PREVIEW_OWNERSHIP_KEY }}
+        run: node scripts/admin-preview-lifecycle.mjs

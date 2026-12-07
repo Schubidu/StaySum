@@ -22,9 +22,6 @@ export function adminConfig(isPreview:boolean,env:NodeJS.ProcessEnv,productionDb
     name:"staysum-admin",entrypoint:"./src/server.tsx",compatibilityFlags:["nodejs_compat"],compatibilityDate:"2026-11-15",observability:{enabled:false},logpush:false,workersDev:false,assets:{runWorkerFirst:true},
     env:{
       ...(database&&{TRAINING:bindings.d1({id:database})}),
-      ...(preview&&env.STAYSUM_ADMIN_PREVIEW_PROVENANCE&&{
-        ADMIN_PREVIEW_PROVENANCE:bindings.text(env.STAYSUM_ADMIN_PREVIEW_PROVENANCE),
-      }),
       ADMIN_ENABLED:bindings.text(preview||activate?"true":"false"),
       ADMIN_ENV:bindings.text(preview?"preview":"production"),
       ADMIN_ORIGIN:bindings.text(origin),ALETSAF_CLIENT_ID:bindings.text(client)
